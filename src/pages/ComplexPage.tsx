@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowUpCircle,
   Building2,
+  FlaskConical,
   Heart,
   Sparkles,
   Users,
@@ -63,6 +64,7 @@ export function ComplexPage() {
   const club = useGameStore((s) => s.club);
   const upgradeStand = useGameStore((s) => s.upgradeStand);
   const upgradeFacility = useGameStore((s) => s.upgradeFacility);
+  const addTestFunds = useGameStore((s) => s.addTestFunds);
 
   const [selected, setSelected] = useState<ComplexSelection>({
     kind: 'stand',
@@ -161,6 +163,24 @@ export function ComplexPage() {
             <span className="opacity-25">{'🤍'.repeat(5 - passionHearts)}</span>
           </span>
         </div>
+
+        {import.meta.env.DEV && (
+          <button
+            type="button"
+            onClick={() => {
+              matchAudio.playGoal();
+              addTestFunds(20_000_000);
+              setFeedback({
+                ok: true,
+                message: '+R$ 20.000.000 adicionados ao caixa (Modo Dev)!',
+              });
+            }}
+            className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-300 transition hover:bg-amber-500/25"
+          >
+            <FlaskConical className="h-3.5 w-3.5" />
+            +R$ 20M (Teste)
+          </button>
+        )}
       </div>
 
       {/* Palco Principal: Mapa Isométrico + Dock de Evolução */}

@@ -82,6 +82,7 @@ interface GameStore extends PersistedCareerData {
   ) => MatchFinancialReport;
   exportSaveJson: () => string;
   importSaveJson: (raw: string) => { ok: boolean; message: string };
+  addTestFunds: (amount: number) => void;
   resetCareer: () => void;
 }
 
@@ -150,6 +151,68 @@ function createInitialCareerData(): PersistedCareerData {
   };
 }
 
+function safeInt(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.round(clamp(value, min, max));
+}
+
+function safeMoney(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    return fallback;
+  }
+  return Math.round(value);
+}
+
+function sanitizeClub(rawClub: Partial<Club> | undefined, fallback: Club): Club {
+  if (!rawClub) return fallback;
+  const rawStadium = (rawClub.complex?.stadium ?? {}) as Partial<
+    Club['complex']['stadium']
+  >;
+  const rawComplex = (rawClub.complex ?? {}) as Partial<Club['complex']>;
+
+  return {
+    ...fallback,
+    ...rawClub,
+    name: typeof rawClub.name === 'string' && rawClub.name.trim() ? rawClub.name : fallback.name,
+    shortName:
+      typeof rawClub.shortName === 'string' && rawClub.shortName.trim()
+        ? rawClub.shortName
+        : fallback.shortName,
+    funds: safeMoney(rawClub.funds, fallback.funds),
+    prestige: safeInt(rawClub.prestige, fallback.prestige, 1, 99),
+    chemistry: safeInt(rawClub.chemistry, fallback.chemistry, 0, 100),
+    badge: { ...fallback.badge, ...(rawClub.badge ?? {}) },
+    homeKit: { ...fallback.homeKit, ...(rawClub.homeKit ?? {}) },
+    awayKit: { ...fallback.awayKit, ...(rawClub.awayKit ?? {}) },
+    tactics: { ...fallback.tactics, ...(rawClub.tactics ?? {}) },
+    complex: {
+      stadium: {
+        north: safeInt(rawStadium.north, 1, 0, MAX_BUILDING_LEVEL),
+        northeast: safeInt(rawStadium.northeast, 0, 0, MAX_BUILDING_LEVEL),
+        east: safeInt(rawStadium.east, 0, 0, MAX_BUILDING_LEVEL),
+        southeast: safeInt(rawStadium.southeast, 0, 0, MAX_BUILDING_LEVEL),
+        south: safeInt(rawStadium.south, 1, 0, MAX_BUILDING_LEVEL),
+        southwest: safeInt(rawStadium.southwest, 0, 0, MAX_BUILDING_LEVEL),
+        west: safeInt(rawStadium.west, 0, 0, MAX_BUILDING_LEVEL),
+        northwest: safeInt(rawStadium.northwest, 0, 0, MAX_BUILDING_LEVEL),
+      },
+      pitchAndLighting: safeInt(rawComplex.pitchAndLighting, 1, 1, MAX_BUILDING_LEVEL),
+      trainingCenter: safeInt(rawComplex.trainingCenter, 1, 1, MAX_BUILDING_LEVEL),
+      medicalDept: safeInt(rawComplex.medicalDept, 1, 1, MAX_BUILDING_LEVEL),
+      adminMarketing: safeInt(rawComplex.adminMarketing, 1, 1, MAX_BUILDING_LEVEL),
+    },
+    squad: Array.isArray(rawClub.squad) && rawClub.squad.length >= 11 ? rawClub.squad : fallback.squad,
+    startingXIIds:
+      Array.isArray(rawClub.startingXIIds) && rawClub.startingXIIds.length === 11
+        ? rawClub.startingXIIds
+        : fallback.startingXIIds,
+    benchIds: Array.isArray(rawClub.benchIds) ? rawClub.benchIds : fallback.benchIds,
+    sponsors: Array.isArray(rawClub.sponsors) ? rawClub.sponsors : [],
+  };
+}
+
 function makeTxId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
 }
@@ -194,12 +257,13 @@ export const useGameStore = create<GameStore>()(
 
       upgradeStand: (sector) => {
         const { club, round, transactions } = get();
-        const currentLevel = club.complex.stadium[sector];
+        const currentLevel = safeInt(club.complex.stadium[sector], 0, 0, MAX_BUILDING_LEVEL);
         if (currentLevel >= MAX_BUILDING_LEVEL) {
           return { ok: false, message: 'Este setor já atingiu o nível máximo.' };
         }
         const cost = getStandUpgradeCost(currentLevel);
-        if (club.funds < cost) {
+        const currentFunds = safeMoney(club.funds, 0);
+        if (currentFunds < cost) {
           return {
             ok: false,
             message: `Saldo insuficiente. Necessário R$ ${cost.toLocaleString('pt-BR')}.`,
@@ -210,8 +274,8 @@ export const useGameStore = create<GameStore>()(
         set({
           club: {
             ...club,
-            funds: club.funds - cost,
-            prestige: clamp(club.prestige + 1, 1, 99),
+            funds: currentFunds - cost,
+            prestige: clamp(safeInt(club.prestige, 50, 1, 99) + 1, 1, 99),
             complex: {
               ...club.complex,
               stadium: {
@@ -621,6 +685,28 @@ export const useGameStore = create<GameStore>()(
         }
       },
 
+      addTestFunds: (amount) => {
+        const { club, round, transactions } = get();
+        const currentFunds = safeMoney(club.funds, 0);
+        set({
+          club: {
+            ...club,
+            funds: currentFunds + amount,
+          },
+          transactions: [
+            {
+              id: makeTxId('tx-dev'),
+              round,
+              type: 'income' as const,
+              category: 'prize' as const,
+              amount,
+              label: 'Aporte de teste (Modo Dev)',
+            },
+            ...transactions,
+          ].slice(0, 60),
+        });
+      },
+
       resetCareer: () => {
         set(createInitialCareerData());
       },
@@ -629,31 +715,39 @@ export const useGameStore = create<GameStore>()(
       name: 'vambola-save-v1',
       merge: (persistedState, currentState) => {
         const persisted = persistedState as Partial<GameStore> | undefined;
-        if (!persisted?.club?.complex?.stadium) {
-          return { ...currentState, ...persisted };
-        }
-        const s = persisted.club.complex.stadium as Partial<
-          GameStore['club']['complex']['stadium']
-        >;
+        if (!persisted) return currentState;
+
+        const cleanClub = sanitizeClub(persisted.club, currentState.club);
+        const cleanTransactions = Array.isArray(persisted.transactions)
+          ? persisted.transactions
+              .filter((t) => t && typeof t === 'object')
+              .map((t) => ({
+                ...t,
+                round: safeInt(t.round, 1, 1, 99999),
+                amount: safeMoney(t.amount, 0),
+                label: typeof t.label === 'string' ? t.label : 'Movimentação',
+              }))
+          : currentState.transactions;
+
         return {
           ...currentState,
           ...persisted,
-          club: {
-            ...persisted.club,
-            complex: {
-              ...persisted.club.complex,
-              stadium: {
-                north: s.north ?? 1,
-                northeast: s.northeast ?? 0,
-                east: s.east ?? 0,
-                southeast: s.southeast ?? 0,
-                south: s.south ?? 1,
-                southwest: s.southwest ?? 0,
-                west: s.west ?? 0,
-                northwest: s.northwest ?? 0,
-              },
-            },
+          round: safeInt(persisted.round, currentState.round, 1, 99999),
+          club: cleanClub,
+          transactions: cleanTransactions,
+          sponsorProgress: {
+            winsStreak: safeInt(persisted.sponsorProgress?.winsStreak, 0, 0, 999),
+            goalsAccumulated: safeInt(persisted.sponsorProgress?.goalsAccumulated, 0, 0, 9999),
+            cleanSheetsAccumulated: safeInt(
+              persisted.sponsorProgress?.cleanSheetsAccumulated,
+              0,
+              0,
+              999,
+            ),
           },
+          matchHistory: Array.isArray(persisted.matchHistory)
+            ? persisted.matchHistory
+            : currentState.matchHistory,
         };
       },
       partialize: (state) => ({
