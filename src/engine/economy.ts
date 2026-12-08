@@ -77,11 +77,14 @@ export const STAND_SHORT_LABELS: Record<StandSector, string> = {
 
 export function getStandTierName(level: number): string {
   if (level <= 0) return 'Terreno Vazio';
-  if (level === 1) return 'Arquibancada de Madeira';
-  if (level <= 3) return 'Arquibancada de Concreto';
+  if (level === 1) return 'Madeira de Várzea';
+  if (level <= 3) return 'Concreto Municipal';
   if (level <= 5) return 'Setor Colorido do Clube';
-  if (level <= 7) return 'Anel Duplo Coberto';
-  return 'Arena VIP Panorâmica';
+  if (level === 6) return 'Marquise Metálica';
+  if (level === 7) return 'Anel Duplo + Refletores';
+  if (level === 8) return 'Camarotes VIP + LED';
+  if (level === 9) return 'Mega-Arena Panorâmica';
+  return 'Arena Monumental Lendária';
 }
 
 export function getPitchTierName(level: number): string {
