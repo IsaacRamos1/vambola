@@ -1,0 +1,632 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { PRESET_CLUBS } from '../data/presets';
+import {
+  evaluateMatchFinances,
+  FACILITY_CATALOG,
+  getAvailableSponsorOffers,
+  getFacilityUpgradeCost,
+  getStandUpgradeCost,
+  MAX_BUILDING_LEVEL,
+  STAND_LABELS,
+  type FacilityKey,
+  type FinancialTransaction,
+  type MatchFinancialReport,
+  type SponsorProgress,
+  type StandSector,
+} from '../engine/economy';
+import {
+  executeMedicalRecovery,
+  executeTrainingSession,
+  getMedicalSessionCost,
+  getTrainingProgram,
+  type TrainingProgramId,
+  type TrainingResult,
+} from '../engine/training';
+import { clamp } from '../engine/tacticalModel';
+import type {
+  Club,
+  ClubBadge,
+  KitColors,
+  MatchSide,
+  MatchState,
+  TeamTactics,
+} from '../types';
+
+export interface MatchHistoryEntry {
+  id: string;
+  round: number;
+  homeName: string;
+  awayName: string;
+  homeGoals: number;
+  awayGoals: number;
+  playerSide: MatchSide;
+  result: 'win' | 'draw' | 'loss';
+  netBalance: number;
+  attendance: number;
+}
+
+export interface ClubIdentityUpdate {
+  name: string;
+  shortName: string;
+  badge: ClubBadge;
+  homeKit: KitColors;
+  awayKit: KitColors;
+}
+
+interface PersistedCareerData {
+  version: 1;
+  hasCompletedOnboarding: boolean;
+  round: number;
+  club: Club;
+  transactions: FinancialTransaction[];
+  sponsorProgress: SponsorProgress;
+  matchHistory: MatchHistoryEntry[];
+}
+
+interface GameStore extends PersistedCareerData {
+  completeOnboarding: (identity?: ClubIdentityUpdate) => void;
+  updateClubIdentity: (identity: ClubIdentityUpdate) => void;
+  upgradeStand: (sector: StandSector) => { ok: boolean; message: string };
+  upgradeFacility: (key: FacilityKey) => { ok: boolean; message: string };
+  updateClubTactics: (tactics: TeamTactics) => void;
+  swapStarterAndBench: (starterId: string, benchId: string) => void;
+  runTraining: (
+    programId: TrainingProgramId,
+  ) => { ok: boolean; message: string; result?: TrainingResult };
+  runMedicalRecovery: () => { ok: boolean; message: string };
+  signSponsor: (offerId: string) => { ok: boolean; message: string };
+  recordClubMatch: (
+    matchState: MatchState,
+    playerSide: MatchSide,
+  ) => MatchFinancialReport;
+  exportSaveJson: () => string;
+  importSaveJson: (raw: string) => { ok: boolean; message: string };
+  resetCareer: () => void;
+}
+
+function createInitialClub(): Club {
+  const base = PRESET_CLUBS[0];
+  return {
+    ...base,
+    id: 'player-club',
+    name: 'Atlético Vambola',
+    shortName: 'VMB',
+    funds: 185000,
+    prestige: 52,
+    chemistry: 70,
+    complex: {
+      stadium: { north: 2, south: 2, east: 1, west: 1 },
+      pitchAndLighting: 2,
+      trainingCenter: 2,
+      medicalDept: 2,
+      adminMarketing: 2,
+    },
+    tactics: {
+      formation: '4-4-2',
+      posture: 'balanced',
+    },
+    squad: base.squad.map((p) => ({
+      ...p,
+      attributes: { ...p.attributes },
+    })),
+    startingXIIds: [...base.startingXIIds],
+    benchIds: [...base.benchIds],
+    sponsors: [],
+  };
+}
+
+function createInitialCareerData(): PersistedCareerData {
+  return {
+    version: 1,
+    hasCompletedOnboarding: false,
+    round: 1,
+    club: createInitialClub(),
+    transactions: [
+      {
+        id: 'tx-init',
+        round: 1,
+        type: 'income',
+        category: 'prize',
+        amount: 185000,
+        label: 'Capital inicial da diretoria',
+      },
+    ],
+    sponsorProgress: {
+      winsStreak: 0,
+      goalsAccumulated: 0,
+      cleanSheetsAccumulated: 0,
+    },
+    matchHistory: [],
+  };
+}
+
+function makeTxId(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+}
+
+export const useGameStore = create<GameStore>()(
+  persist(
+    (set, get) => ({
+      ...createInitialCareerData(),
+
+      completeOnboarding: (identity) => {
+        set((state) => ({
+          hasCompletedOnboarding: true,
+          club: identity
+            ? {
+                ...state.club,
+                name: identity.name.trim() || state.club.name,
+                shortName:
+                  identity.shortName.trim().toUpperCase().slice(0, 3) ||
+                  state.club.shortName,
+                badge: { ...identity.badge },
+                homeKit: { ...identity.homeKit },
+                awayKit: { ...identity.awayKit },
+              }
+            : state.club,
+        }));
+      },
+
+      updateClubIdentity: (identity) => {
+        set((state) => ({
+          club: {
+            ...state.club,
+            name: identity.name.trim() || state.club.name,
+            shortName:
+              identity.shortName.trim().toUpperCase().slice(0, 3) ||
+              state.club.shortName,
+            badge: { ...identity.badge },
+            homeKit: { ...identity.homeKit },
+            awayKit: { ...identity.awayKit },
+          },
+        }));
+      },
+
+      upgradeStand: (sector) => {
+        const { club, round, transactions } = get();
+        const currentLevel = club.complex.stadium[sector];
+        if (currentLevel >= MAX_BUILDING_LEVEL) {
+          return { ok: false, message: 'Este setor já atingiu o nível máximo.' };
+        }
+        const cost = getStandUpgradeCost(currentLevel);
+        if (club.funds < cost) {
+          return {
+            ok: false,
+            message: `Saldo insuficiente. Necessário R$ ${cost.toLocaleString('pt-BR')}.`,
+          };
+        }
+
+        const nextLevel = currentLevel + 1;
+        set({
+          club: {
+            ...club,
+            funds: club.funds - cost,
+            prestige: clamp(club.prestige + 1, 1, 99),
+            complex: {
+              ...club.complex,
+              stadium: {
+                ...club.complex.stadium,
+                [sector]: nextLevel,
+              },
+            },
+          },
+          transactions: [
+            {
+              id: makeTxId('tx-stand'),
+              round,
+              type: 'expense' as const,
+              category: 'upgrade' as const,
+              amount: cost,
+              label: `Obra: ${STAND_LABELS[sector]} (Nível ${nextLevel})`,
+            },
+            ...transactions,
+          ].slice(0, 60),
+        });
+
+        return {
+          ok: true,
+          message: `${STAND_LABELS[sector]} evoluída para o nível ${nextLevel}!`,
+        };
+      },
+
+      upgradeFacility: (key) => {
+        const { club, round, transactions } = get();
+        const currentLevel = club.complex[key];
+        if (currentLevel >= MAX_BUILDING_LEVEL) {
+          return { ok: false, message: 'Esta estrutura já está no nível máximo.' };
+        }
+        const cost = getFacilityUpgradeCost(key, currentLevel);
+        if (club.funds < cost) {
+          return {
+            ok: false,
+            message: `Saldo insuficiente. Necessário R$ ${cost.toLocaleString('pt-BR')}.`,
+          };
+        }
+
+        const nextLevel = currentLevel + 1;
+        set({
+          club: {
+            ...club,
+            funds: club.funds - cost,
+            prestige: clamp(club.prestige + 1, 1, 99),
+            complex: {
+              ...club.complex,
+              [key]: nextLevel,
+            },
+          },
+          transactions: [
+            {
+              id: makeTxId('tx-fac'),
+              round,
+              type: 'expense' as const,
+              category: 'upgrade' as const,
+              amount: cost,
+              label: `Obra: ${FACILITY_CATALOG[key].name} (Nível ${nextLevel})`,
+            },
+            ...transactions,
+          ].slice(0, 60),
+        });
+
+        return {
+          ok: true,
+          message: `${FACILITY_CATALOG[key].name} evoluído para o nível ${nextLevel}!`,
+        };
+      },
+
+      updateClubTactics: (tactics) => {
+        set((state) => ({
+          club: {
+            ...state.club,
+            tactics: { ...tactics },
+          },
+        }));
+      },
+
+      swapStarterAndBench: (starterId, benchId) => {
+        set((state) => {
+          const sIdx = state.club.startingXIIds.indexOf(starterId);
+          const bIdx = state.club.benchIds.indexOf(benchId);
+          if (sIdx === -1 || bIdx === -1) return state;
+
+          const nextStarters = [...state.club.startingXIIds];
+          const nextBench = [...state.club.benchIds];
+          nextStarters[sIdx] = benchId;
+          nextBench[bIdx] = starterId;
+
+          return {
+            club: {
+              ...state.club,
+              startingXIIds: nextStarters,
+              benchIds: nextBench,
+            },
+          };
+        });
+      },
+
+      runTraining: (programId) => {
+        const { club, round, transactions } = get();
+        const program = getTrainingProgram(programId);
+
+        if (club.complex.trainingCenter < program.minCTLevel) {
+          return {
+            ok: false,
+            message: `Requer Centro de Treinamento nível ${program.minCTLevel}.`,
+          };
+        }
+        if (club.funds < program.cost) {
+          return {
+            ok: false,
+            message: `Saldo insuficiente. Necessário R$ ${program.cost.toLocaleString('pt-BR')}.`,
+          };
+        }
+
+        const result = executeTrainingSession(club, programId);
+        if (result.affectedPlayers === 0) {
+          return {
+            ok: false,
+            message: 'Nenhum atleta elegível com condicionamento suficiente (>= 25%).',
+          };
+        }
+
+        set({
+          club: result.updatedClub,
+          transactions: [
+            {
+              id: makeTxId('tx-train'),
+              round,
+              type: 'expense' as const,
+              category: 'training' as const,
+              amount: result.cost,
+              label: `Treino: ${program.name}`,
+            },
+            ...transactions,
+          ].slice(0, 60),
+        });
+
+        return {
+          ok: true,
+          message: `${program.name} concluído: +${result.attributePointsGained} pts em ${result.affectedPlayers} atletas e +${result.chemistryGain} entrosamento.`,
+          result,
+        };
+      },
+
+      runMedicalRecovery: () => {
+        const { club, round, transactions } = get();
+        const cost = getMedicalSessionCost(club.complex.medicalDept);
+        if (club.funds < cost) {
+          return {
+            ok: false,
+            message: `Saldo insuficiente. Necessário R$ ${cost.toLocaleString('pt-BR')}.`,
+          };
+        }
+
+        const res = executeMedicalRecovery(club, false);
+        set({
+          club: res.updatedClub,
+          transactions: [
+            {
+              id: makeTxId('tx-med'),
+              round,
+              type: 'expense' as const,
+              category: 'medical' as const,
+              amount: res.cost,
+              label: `Fisioterapia / Recuperação do elenco`,
+            },
+            ...transactions,
+          ].slice(0, 60),
+        });
+
+        return {
+          ok: true,
+          message: `Recuperação concluída: +${res.avgRecovery}% de condicionamento médio${res.healedInjuries > 0 ? ` e ${res.healedInjuries} atleta(s) liberado(s) do DM` : ''}.`,
+        };
+      },
+
+      signSponsor: (offerId) => {
+        const { club } = get();
+        if (club.sponsors.length >= 2) {
+          return {
+            ok: false,
+            message: 'Limite de 2 patrocinadores ativos simultâneos atingido.',
+          };
+        }
+        const offers = getAvailableSponsorOffers(club.complex.adminMarketing);
+        const offer = offers.find((o) => o.id === offerId);
+        if (!offer) {
+          return { ok: false, message: 'Proposta não encontrada.' };
+        }
+        if (club.complex.adminMarketing < offer.minMarketingLevel) {
+          return {
+            ok: false,
+            message: `Requer Prédio Administrativo/Marketing nível ${offer.minMarketingLevel}.`,
+          };
+        }
+        if (club.sponsors.some((s) => s.brandName === offer.brandName)) {
+          return { ok: false, message: 'Você já possui contrato ativo com esta marca.' };
+        }
+
+        set({
+          club: {
+            ...club,
+            sponsors: [
+              ...club.sponsors,
+              {
+                id: `${offer.id}-${Date.now()}`,
+                brandName: offer.brandName,
+                perMatchFee: offer.perMatchFee,
+                goalType: offer.goalType,
+                goalTarget: offer.goalTarget,
+                goalBonus: offer.goalBonus,
+                matchesRemaining: offer.durationMatches,
+              },
+            ],
+          },
+        });
+
+        return {
+          ok: true,
+          message: `Contrato assinado com ${offer.brandName} por ${offer.durationMatches} partidas!`,
+        };
+      },
+
+      recordClubMatch: (matchState, playerSide) => {
+        const { club, round, transactions, sponsorProgress, matchHistory } = get();
+        const oppSide: MatchSide = playerSide === 'home' ? 'away' : 'home';
+        const goalsFor = matchState[playerSide].stats.goals;
+        const goalsAgainst = matchState[oppSide].stats.goals;
+        const result: 'win' | 'draw' | 'loss' =
+          goalsFor > goalsAgainst
+            ? 'win'
+            : goalsFor === goalsAgainst
+              ? 'draw'
+              : 'loss';
+
+        const { report, updatedSponsors, updatedProgress } = evaluateMatchFinances({
+          club,
+          matchState,
+          playerSide,
+          progress: sponsorProgress,
+        });
+
+        // Aplica desgaste real da partida aos jogadores que entraram em campo
+        const liveById = new Map(
+          matchState[playerSide].onPitch.map((lp) => [lp.player.id, lp]),
+        );
+
+        const fatiguedClub: Club = {
+          ...club,
+          funds: club.funds + report.netBalance,
+          chemistry: clamp(
+            club.chemistry + (result === 'win' ? 2 : result === 'draw' ? 1 : -1),
+            10,
+            100,
+          ),
+          prestige: clamp(
+            club.prestige + (result === 'win' ? 2 : result === 'draw' ? 0 : -1),
+            10,
+            99,
+          ),
+          sponsors: updatedSponsors,
+          squad: club.squad.map((p) => {
+            const live = liveById.get(p.id);
+            if (!live) {
+              return { ...p, attributes: { ...p.attributes } };
+            }
+            return {
+              ...p,
+              attributes: { ...p.attributes },
+              condition: Math.round(clamp(live.condition, 10, 100)),
+              injuredMatches: live.injured ? Math.max(p.injuredMatches, 2) : p.injuredMatches,
+            };
+          }),
+        };
+
+        // Recuperação automática pós-jogo escalando com o Departamento Médico
+        const recovered = executeMedicalRecovery(fatiguedClub, true).updatedClub;
+
+        const newTxs: FinancialTransaction[] = [];
+        if (report.ticketRevenue > 0) {
+          newTxs.push({
+            id: makeTxId('tx-tkt'),
+            round,
+            type: 'income',
+            category: 'ticket_sales',
+            amount: report.ticketRevenue,
+            label: `Bilheteria (${matchState.home.shortName} x ${matchState.away.shortName})`,
+          });
+        }
+        if (report.prizeRevenue > 0) {
+          newTxs.push({
+            id: makeTxId('tx-prz'),
+            round,
+            type: 'income',
+            category: 'prize',
+            amount: report.prizeRevenue,
+            label: `Premiação da partida (${result === 'win' ? 'Vitória' : result === 'draw' ? 'Empate' : 'Participação'})`,
+          });
+        }
+        if (report.sponsorFixedRevenue > 0) {
+          newTxs.push({
+            id: makeTxId('tx-sp'),
+            round,
+            type: 'income',
+            category: 'sponsor_fee',
+            amount: report.sponsorFixedRevenue,
+            label: 'Patrocínio fixo por partida',
+          });
+        }
+        if (report.sponsorBonusRevenue > 0) {
+          newTxs.push({
+            id: makeTxId('tx-spb'),
+            round,
+            type: 'income',
+            category: 'sponsor_bonus',
+            amount: report.sponsorBonusRevenue,
+            label: `Bônus de meta: ${report.completedGoals.join(' • ')}`,
+          });
+        }
+        newTxs.push({
+          id: makeTxId('tx-sal'),
+          round,
+          type: 'expense',
+          category: 'salaries',
+          amount: report.salariesExpense,
+          label: 'Folha salarial da rodada',
+        });
+        newTxs.push({
+          id: makeTxId('tx-mnt'),
+          round,
+          type: 'expense',
+          category: 'maintenance',
+          amount: report.maintenanceExpense,
+          label: 'Manutenção do complexo esportivo',
+        });
+
+        const historyEntry: MatchHistoryEntry = {
+          id: `match-${round}-${Date.now()}`,
+          round,
+          homeName: matchState.home.clubName,
+          awayName: matchState.away.clubName,
+          homeGoals: matchState.home.stats.goals,
+          awayGoals: matchState.away.stats.goals,
+          playerSide,
+          result,
+          netBalance: report.netBalance,
+          attendance: matchState.environment.attendance,
+        };
+
+        set({
+          round: round + 1,
+          club: recovered,
+          sponsorProgress: updatedProgress,
+          transactions: [...newTxs, ...transactions].slice(0, 60),
+          matchHistory: [historyEntry, ...matchHistory].slice(0, 30),
+        });
+
+        return report;
+      },
+
+      exportSaveJson: () => {
+        const s = get();
+        const payload: PersistedCareerData = {
+          version: 1,
+          hasCompletedOnboarding: s.hasCompletedOnboarding,
+          round: s.round,
+          club: s.club,
+          transactions: s.transactions,
+          sponsorProgress: s.sponsorProgress,
+          matchHistory: s.matchHistory,
+        };
+        return JSON.stringify(payload, null, 2);
+      },
+
+      importSaveJson: (raw) => {
+        try {
+          const parsed = JSON.parse(raw) as Partial<PersistedCareerData>;
+          if (
+            !parsed ||
+            parsed.version !== 1 ||
+            !parsed.club ||
+            !Array.isArray(parsed.club.squad) ||
+            !parsed.club.complex
+          ) {
+            return { ok: false, message: 'Arquivo JSON inválido ou incompatível com o Vambola.' };
+          }
+          set({
+            version: 1,
+            hasCompletedOnboarding: Boolean(parsed.hasCompletedOnboarding),
+            round: typeof parsed.round === 'number' ? parsed.round : 1,
+            club: parsed.club,
+            transactions: Array.isArray(parsed.transactions) ? parsed.transactions : [],
+            sponsorProgress: parsed.sponsorProgress ?? {
+              winsStreak: 0,
+              goalsAccumulated: 0,
+              cleanSheetsAccumulated: 0,
+            },
+            matchHistory: Array.isArray(parsed.matchHistory) ? parsed.matchHistory : [],
+          });
+          return { ok: true, message: `Save do clube "${parsed.club.name}" importado com sucesso!` };
+        } catch {
+          return { ok: false, message: 'Não foi possível ler o JSON. Verifique o arquivo.' };
+        }
+      },
+
+      resetCareer: () => {
+        set(createInitialCareerData());
+      },
+    }),
+    {
+      name: 'vambola-save-v1',
+      partialize: (state) => ({
+        version: state.version,
+        hasCompletedOnboarding: state.hasCompletedOnboarding,
+        round: state.round,
+        club: state.club,
+        transactions: state.transactions,
+        sponsorProgress: state.sponsorProgress,
+        matchHistory: state.matchHistory,
+      }),
+    },
+  ),
+);
