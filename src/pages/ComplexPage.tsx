@@ -2,11 +2,8 @@ import { useState } from 'react';
 import {
   ArrowUpCircle,
   Building2,
-  Dumbbell,
-  HeartPulse,
-  Megaphone,
+  Heart,
   Sparkles,
-  Sun,
   Users,
 } from 'lucide-react';
 import { useGameStore } from '../store/gameStore';
@@ -15,18 +12,48 @@ import {
   estimateHomeTicketRevenue,
   FACILITY_CATALOG,
   getFacilityUpgradeCost,
+  getPitchTierName,
+  getStandTierName,
   getStandUpgradeCost,
   MAX_BUILDING_LEVEL,
   STAND_LABELS,
+  STAND_SHORT_LABELS,
   type FacilityKey,
   type StandSector,
 } from '../engine/economy';
-import { calculateStadiumCapacity } from '../engine/tacticalModel';
+import { calculateStadiumCapacity, getSectorCapacity } from '../engine/tacticalModel';
 import { matchAudio } from '../audio/matchAudio';
+import {
+  IsometricComplexMap,
+  type ComplexSelection,
+} from '../components/IsometricComplexMap';
 
-type SelectedBuilding =
-  | { kind: 'stand'; sector: StandSector }
-  | { kind: 'facility'; key: FacilityKey };
+const ALL_STAND_SECTORS: StandSector[] = [
+  'northwest',
+  'north',
+  'northeast',
+  'west',
+  'east',
+  'southwest',
+  'south',
+  'southeast',
+];
+
+const ALL_FACILITIES: FacilityKey[] = [
+  'pitchAndLighting',
+  'trainingCenter',
+  'medicalDept',
+  'adminMarketing',
+];
+
+const STAND_VISUAL_STAGES = [
+  { min: 0, label: 'Terreno' },
+  { min: 1, label: 'Madeira' },
+  { min: 2, label: 'Concreto' },
+  { min: 4, label: 'Clube' },
+  { min: 6, label: 'Coberta' },
+  { min: 8, label: 'Arena VIP' },
+];
 
 function formatMoney(value: number): string {
   return `R$ ${value.toLocaleString('pt-BR')}`;
@@ -37,7 +64,7 @@ export function ComplexPage() {
   const upgradeStand = useGameStore((s) => s.upgradeStand);
   const upgradeFacility = useGameStore((s) => s.upgradeFacility);
 
-  const [selected, setSelected] = useState<SelectedBuilding>({
+  const [selected, setSelected] = useState<ComplexSelection>({
     kind: 'stand',
     sector: 'north',
   });
@@ -48,6 +75,13 @@ export function ComplexPage() {
   const capacity = calculateStadiumCapacity(club.complex.stadium);
   const estTicket = estimateHomeTicketRevenue(club);
   const maintenance = calculateComplexMaintenance(club.complex);
+  const passionHearts = Math.max(1, Math.min(5, Math.round(club.prestige / 20)));
+
+  const handleSelect = (next: ComplexSelection) => {
+    matchAudio.playClick();
+    setSelected(next);
+    setFeedback(null);
+  };
 
   const handleUpgrade = () => {
     const res =
@@ -55,17 +89,9 @@ export function ComplexPage() {
         ? upgradeStand(selected.sector)
         : upgradeFacility(selected.key);
     setFeedback(res);
-    if (res.ok) {
-      matchAudio.playGoal();
-    } else {
-      matchAudio.playCard();
-    }
+    if (res.ok) matchAudio.playGoal();
+    else matchAudio.playCard();
   };
-
-  const isSelectedStand = (sector: StandSector) =>
-    selected.kind === 'stand' && selected.sector === sector;
-  const isSelectedFacility = (key: FacilityKey) =>
-    selected.kind === 'facility' && selected.key === key;
 
   const selectedLevel =
     selected.kind === 'stand'
@@ -78,302 +104,173 @@ export function ComplexPage() {
   const isMaxLevel = selectedLevel >= MAX_BUILDING_LEVEL;
   const canAfford = !isMaxLevel && club.funds >= selectedCost;
 
-  const renderLevelDots = (level: number) => (
-    <div className="mt-1 flex gap-0.5">
-      {Array.from({ length: 10 }).map((_, idx) => (
-        <span
-          key={idx}
-          className={`h-1.5 flex-1 rounded-full ${
-            idx < level ? 'bg-emerald-400' : 'bg-slate-700'
-          }`}
-        />
-      ))}
-    </div>
-  );
+  const currentCapacity =
+    selected.kind === 'stand'
+      ? getSectorCapacity(selected.sector, selectedLevel)
+      : 0;
+  const nextCapacity =
+    selected.kind === 'stand' && !isMaxLevel
+      ? getSectorCapacity(selected.sector, selectedLevel + 1)
+      : currentCapacity;
+
+  const selectedTitle =
+    selected.kind === 'stand'
+      ? STAND_LABELS[selected.sector]
+      : FACILITY_CATALOG[selected.key].name;
+
+  const selectedStageName =
+    selected.kind === 'stand'
+      ? getStandTierName(selectedLevel)
+      : selected.key === 'pitchAndLighting'
+        ? getPitchTierName(selectedLevel)
+        : `Nível ${selectedLevel} de ${MAX_BUILDING_LEVEL}`;
 
   return (
-    <div className="space-y-5">
-      {/* Resumo rápido do Complexo */}
-      <div className="grid gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
-          <div className="flex items-center gap-1.5 text-xs text-slate-400">
-            <Users className="h-3.5 w-3.5 text-emerald-400" />
-            Capacidade do Estádio
-          </div>
-          <div className="mt-1 text-xl font-black text-white">
+    <div className="space-y-4">
+      {/* HUD Visual Compacto (sem blocos textuais longos) */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2 text-xs">
+          <Users className="h-4 w-4 text-emerald-400" />
+          <span className="text-slate-400">Estádio</span>
+          <strong className="text-sm font-black text-white">
             {capacity.toLocaleString('pt-BR')}
-          </div>
-          <div className="text-[11px] text-slate-500">lugares disponíveis</div>
+          </strong>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
-          <div className="flex items-center gap-1.5 text-xs text-slate-400">
-            <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-            Bilheteria Estimada
-          </div>
-          <div className="mt-1 text-xl font-black text-emerald-300">
-            {formatMoney(estTicket)}
-          </div>
-          <div className="text-[11px] text-slate-500">por jogo em casa (~72% ocupação)</div>
+        <div className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2 text-xs">
+          <Sparkles className="h-4 w-4 text-amber-400" />
+          <span className="text-slate-400">Bilheteria</span>
+          <strong className="text-sm font-black text-emerald-300">
+            ~{formatMoney(estTicket)}
+          </strong>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
-          <div className="flex items-center gap-1.5 text-xs text-slate-400">
-            <Building2 className="h-3.5 w-3.5 text-sky-400" />
-            Manutenção / Rodada
-          </div>
-          <div className="mt-1 text-xl font-black text-rose-300">
+        <div className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2 text-xs">
+          <Building2 className="h-4 w-4 text-sky-400" />
+          <span className="text-slate-400">Manutenção</span>
+          <strong className="text-sm font-black text-rose-300">
             -{formatMoney(maintenance)}
-          </div>
-          <div className="text-[11px] text-slate-500">custo operacional do complexo</div>
+          </strong>
         </div>
 
-        <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-3.5">
-          <div className="flex items-center gap-1.5 text-xs text-slate-400">
-            <Sun className="h-3.5 w-3.5 text-emerald-400" />
-            Prestígio do Clube
-          </div>
-          <div className="mt-1 text-xl font-black text-white">{club.prestige} / 99</div>
-          <div className="text-[11px] text-slate-500">eleva público e atratividade</div>
+        <div className="inline-flex items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/80 px-3.5 py-2 text-xs">
+          <Heart className="h-4 w-4 fill-rose-500 text-rose-500" />
+          <span className="text-slate-400">Paixão</span>
+          <span className="text-xs tracking-tight">
+            {'❤️'.repeat(passionHearts)}
+            <span className="opacity-25">{'🤍'.repeat(5 - passionHearts)}</span>
+          </span>
         </div>
       </div>
 
-      {/* Mapa Interativo + Painel de Detalhes */}
-      <div className="grid gap-5 lg:grid-cols-12">
-        {/* Mapa Visual Interativo do Complexo Esportivo */}
-        <div className="rounded-2xl border border-slate-800 bg-gradient-to-br from-slate-900 via-slate-900 to-emerald-950/30 p-5 lg:col-span-8">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-white">
-                Mapa do Complexo Esportivo
-              </h2>
-              <p className="text-xs text-slate-400">
-                Clique em qualquer setor do estádio ou prédio do complexo para inspecionar e evoluir.
-              </p>
-            </div>
-            <span className="rounded-full bg-slate-800 px-3 py-1 text-[11px] font-semibold text-emerald-300">
-              Arena {club.shortName}
-            </span>
-          </div>
-
-          {/* Estádio Central com 4 setores + Gramado */}
-          <div className="mx-auto max-w-xl space-y-2">
-            {/* Arquibancada Norte */}
-            <button
-              type="button"
-              onClick={() => {
-                matchAudio.playClick();
-                setSelected({ kind: 'stand', sector: 'north' });
-                setFeedback(null);
-              }}
-              className={`w-full rounded-xl border p-2.5 text-left transition ${
-                isSelectedStand('north')
-                  ? 'border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-500/30'
-                  : 'border-slate-700 bg-slate-800/70 hover:border-slate-500'
-              }`}
-            >
-              <div className="flex items-center justify-between text-xs font-semibold text-white">
-                <span>Arquibancada Norte</span>
-                <span className="text-emerald-300">
-                  Nv. {club.complex.stadium.north} • {(club.complex.stadium.north * 1250).toLocaleString('pt-BR')} lug.
-                </span>
-              </div>
-              {renderLevelDots(club.complex.stadium.north)}
-            </button>
-
-            {/* Linha do meio: Oeste + Gramado + Leste */}
-            <div className="grid grid-cols-12 gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  matchAudio.playClick();
-                  setSelected({ kind: 'stand', sector: 'west' });
-                  setFeedback(null);
-                }}
-                className={`col-span-3 flex flex-col justify-between rounded-xl border p-2.5 text-left transition ${
-                  isSelectedStand('west')
-                    ? 'border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-500/30'
-                    : 'border-slate-700 bg-slate-800/70 hover:border-slate-500'
-                }`}
-              >
-                <div className="text-xs font-semibold text-white">Oeste</div>
-                <div className="my-2 text-lg font-black text-emerald-300">
-                  Nv. {club.complex.stadium.west}
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  {(club.complex.stadium.west * 1250).toLocaleString('pt-BR')} lug.
-                </div>
-              </button>
-
-              {/* Gramado & Iluminação */}
-              <button
-                type="button"
-                onClick={() => {
-                  matchAudio.playClick();
-                  setSelected({ kind: 'facility', key: 'pitchAndLighting' });
-                  setFeedback(null);
-                }}
-                className={`relative col-span-6 flex min-h-36 flex-col items-center justify-center overflow-hidden rounded-xl border-2 p-3 transition ${
-                  isSelectedFacility('pitchAndLighting')
-                    ? 'border-amber-400 shadow-[0_0_24px_rgba(251,191,36,0.28)]'
-                    : 'border-emerald-500/60 hover:border-emerald-300'
-                }`}
-                style={{
-                  background:
-                    'repeating-linear-gradient(90deg, #065f46 0%, #065f46 12.5%, #047857 12.5%, #047857 25%)',
-                }}
-              >
-                <div className="pointer-events-none absolute inset-2 rounded border border-emerald-200/40" />
-                <div className="pointer-events-none absolute top-1/2 left-1/2 h-14 w-14 -translate-x-1/2 -translate-y-1/2 rounded-full border border-emerald-200/40" />
-                <span className="relative rounded-full bg-slate-950/75 px-3 py-1 text-xs font-bold text-white shadow">
-                  Gramado & Iluminação
-                </span>
-                <span className="relative mt-1.5 rounded bg-emerald-950/85 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
-                  Nível {club.complex.pitchAndLighting} / 10
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  matchAudio.playClick();
-                  setSelected({ kind: 'stand', sector: 'east' });
-                  setFeedback(null);
-                }}
-                className={`col-span-3 flex flex-col justify-between rounded-xl border p-2.5 text-left transition ${
-                  isSelectedStand('east')
-                    ? 'border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-500/30'
-                    : 'border-slate-700 bg-slate-800/70 hover:border-slate-500'
-                }`}
-              >
-                <div className="text-xs font-semibold text-white">Leste</div>
-                <div className="my-2 text-lg font-black text-emerald-300">
-                  Nv. {club.complex.stadium.east}
-                </div>
-                <div className="text-[10px] text-slate-400">
-                  {(club.complex.stadium.east * 1250).toLocaleString('pt-BR')} lug.
-                </div>
-              </button>
-            </div>
-
-            {/* Arquibancada Sul */}
-            <button
-              type="button"
-              onClick={() => {
-                matchAudio.playClick();
-                setSelected({ kind: 'stand', sector: 'south' });
-                setFeedback(null);
-              }}
-              className={`w-full rounded-xl border p-2.5 text-left transition ${
-                isSelectedStand('south')
-                  ? 'border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-500/30'
-                  : 'border-slate-700 bg-slate-800/70 hover:border-slate-500'
-              }`}
-            >
-              <div className="flex items-center justify-between text-xs font-semibold text-white">
-                <span>Arquibancada Sul</span>
-                <span className="text-emerald-300">
-                  Nv. {club.complex.stadium.south} • {(club.complex.stadium.south * 1250).toLocaleString('pt-BR')} lug.
-                </span>
-              </div>
-              {renderLevelDots(club.complex.stadium.south)}
-            </button>
-          </div>
-
-          {/* Prédios de Apoio do Complexo */}
-          <div className="mt-5 grid gap-3 sm:grid-cols-3">
-            {(
-              [
-                { key: 'trainingCenter', icon: Dumbbell, accent: 'text-amber-400' },
-                { key: 'medicalDept', icon: HeartPulse, accent: 'text-rose-400' },
-                { key: 'adminMarketing', icon: Megaphone, accent: 'text-sky-400' },
-              ] as const
-            ).map(({ key, icon: Icon, accent }) => {
-              const meta = FACILITY_CATALOG[key];
-              const level = club.complex[key];
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    matchAudio.playClick();
-                    setSelected({ kind: 'facility', key });
-                    setFeedback(null);
-                  }}
-                  className={`rounded-xl border p-3.5 text-left transition ${
-                    isSelectedFacility(key)
-                      ? 'border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-500/30'
-                      : 'border-slate-700 bg-slate-800/60 hover:border-slate-500'
-                  }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <Icon className={`h-5 w-5 ${accent}`} />
-                    <span className="rounded bg-slate-950/70 px-2 py-0.5 text-[11px] font-bold text-white">
-                      Nv. {level}/10
-                    </span>
-                  </div>
-                  <div className="mt-2 text-xs font-bold text-white">{meta.shortName}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-400 line-clamp-2">
-                    {meta.effectSummary(level)}
-                  </div>
-                  {renderLevelDots(level)}
-                </button>
-              );
-            })}
-          </div>
+      {/* Palco Principal: Mapa Isométrico + Dock de Evolução */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="lg:col-span-8 xl:col-span-9">
+          <IsometricComplexMap
+            club={club}
+            selected={selected}
+            onSelect={handleSelect}
+          />
         </div>
 
-        {/* Painel Inspetor & Upgrade */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/80 p-5 lg:col-span-4">
-          <div>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-              Estrutura Selecionada
-            </span>
-            <h3 className="mt-1 text-lg font-black text-white">
-              {selected.kind === 'stand'
-                ? STAND_LABELS[selected.sector]
-                : FACILITY_CATALOG[selected.key].name}
-            </h3>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-400">
-              {selected.kind === 'stand'
-                ? 'Expande a capacidade total do estádio, eleva a renda de bilheteria em partidas em casa e fortalece o fator casa na simulação.'
-                : FACILITY_CATALOG[selected.key].description}
-            </p>
-
-            <div className="mt-4 space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-slate-400">Nível Atual</span>
-                <span className="font-bold text-white">
-                  {selectedLevel} / {MAX_BUILDING_LEVEL}
+        {/* Dock Compacto de Upgrade */}
+        <aside className="flex flex-col justify-between rounded-2xl border border-slate-800 bg-slate-900/90 p-4 lg:col-span-4 xl:col-span-3">
+          <div className="space-y-4">
+            {/* Cabeçalho da Estrutura */}
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  {selected.kind === 'stand' ? 'Setor (8)' : 'Complexo'}
+                </span>
+                <span className="text-xs font-black text-white">
+                  Nv. {selectedLevel} / {MAX_BUILDING_LEVEL}
                 </span>
               </div>
-
-              <div className="border-t border-slate-800 pt-2">
-                <div className="text-[11px] text-slate-400">Efeito Atual</div>
-                <div className="mt-0.5 font-semibold text-emerald-300">
-                  {selected.kind === 'stand'
-                    ? `${(selectedLevel * 1250).toLocaleString('pt-BR')} lugares neste setor`
-                    : FACILITY_CATALOG[selected.key].effectSummary(selectedLevel)}
-                </div>
+              <h2 className="mt-1.5 text-lg font-black leading-tight text-white">
+                {selectedTitle}
+              </h2>
+              <div className="text-xs font-semibold text-amber-300">
+                {selectedStageName}
               </div>
 
-              {!isMaxLevel && (
-                <div className="border-t border-slate-800 pt-2">
-                  <div className="text-[11px] text-slate-400">
-                    Próximo Nível (Nv. {selectedLevel + 1})
+              {/* Barra visual de 10 níveis */}
+              <div className="mt-2.5 flex gap-1">
+                {Array.from({ length: 10 }).map((_, idx) => (
+                  <span
+                    key={idx}
+                    className={`h-2 flex-1 rounded-full transition-colors ${
+                      idx < selectedLevel ? 'bg-emerald-400' : 'bg-slate-800'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+
+            {/* Trilha Visual de Evolução Arquitetônica (para setores do estádio) */}
+            {selected.kind === 'stand' && (
+              <div className="grid grid-cols-3 gap-1.5">
+                {STAND_VISUAL_STAGES.map((stage) => {
+                  const unlocked = selectedLevel >= stage.min;
+                  return (
+                    <div
+                      key={stage.label}
+                      className={`rounded-lg border px-2 py-1 text-center text-[10px] font-bold ${
+                        unlocked
+                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
+                          : 'border-slate-800 bg-slate-950/60 text-slate-500'
+                      }`}
+                    >
+                      {stage.label}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Ganhos diretos (sem parágrafos longos) */}
+            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3 text-xs">
+              {selected.kind === 'stand' ? (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">Capacidade atual</span>
+                    <strong className="text-white">
+                      {currentCapacity.toLocaleString('pt-BR')}
+                    </strong>
                   </div>
-                  <div className="mt-0.5 font-semibold text-amber-300">
-                    {selected.kind === 'stand'
-                      ? `${((selectedLevel + 1) * 1250).toLocaleString('pt-BR')} lugares (+1.250) • +1 Prestígio`
-                      : `${FACILITY_CATALOG[selected.key].effectSummary(selectedLevel + 1)} • +1 Prestígio`}
+                  {!isMaxLevel && (
+                    <div className="flex items-center justify-between border-t border-slate-800 pt-2">
+                      <span className="text-slate-400">Próximo nível</span>
+                      <strong className="text-emerald-300">
+                        +{(nextCapacity - currentCapacity).toLocaleString('pt-BR')} lug.
+                      </strong>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div>
+                    <div className="text-[10px] uppercase text-slate-500">Atual</div>
+                    <div className="font-semibold text-white">
+                      {FACILITY_CATALOG[selected.key].effectSummary(selectedLevel)}
+                    </div>
                   </div>
-                </div>
+                  {!isMaxLevel && (
+                    <div className="border-t border-slate-800 pt-2">
+                      <div className="text-[10px] uppercase text-slate-500">
+                        Nível {selectedLevel + 1}
+                      </div>
+                      <div className="font-semibold text-emerald-300">
+                        {FACILITY_CATALOG[selected.key].effectSummary(selectedLevel + 1)}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
             {feedback && (
               <div
-                className={`mt-3 rounded-lg px-3 py-2 text-xs font-medium ${
+                className={`rounded-lg px-3 py-2 text-xs font-semibold ${
                   feedback.ok
                     ? 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30'
                     : 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30'
@@ -384,29 +281,83 @@ export function ComplexPage() {
             )}
           </div>
 
-          <div className="mt-5 border-t border-slate-800 pt-4">
-            <div className="mb-3 flex items-center justify-between text-xs">
-              <span className="text-slate-400">Investimento da Obra</span>
-              <span className="text-base font-black text-white">
-                {isMaxLevel ? 'Nível Máximo' : formatMoney(selectedCost)}
-              </span>
+          {/* Botão de Construir / Evoluir */}
+          <div className="mt-4 border-t border-slate-800 pt-3">
+            <div className="mb-2 flex items-center justify-between text-xs">
+              <span className="text-slate-400">Custo da obra</span>
+              <strong className="text-base font-black text-white">
+                {isMaxLevel ? 'MÁX' : formatMoney(selectedCost)}
+              </strong>
             </div>
 
             <button
               type="button"
               onClick={handleUpgrade}
               disabled={!canAfford}
-              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+              className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-black text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
             >
               <ArrowUpCircle className="h-4 w-4" />
               {isMaxLevel
-                ? 'Estrutura no Máximo'
-                : canAfford
-                  ? `Evoluir para Nível ${selectedLevel + 1}`
-                  : 'Saldo Insuficiente'}
+                ? 'Nível Máximo'
+                : selectedLevel === 0
+                  ? 'Construir Setor'
+                  : canAfford
+                    ? `Evoluir → Nv. ${selectedLevel + 1}`
+                    : 'Saldo Insuficiente'}
             </button>
           </div>
-        </div>
+        </aside>
+      </div>
+
+      {/* Atalho rápido pelos 8 setores + 4 estruturas */}
+      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900/60 p-2.5">
+        <span className="px-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+          Estádio (8):
+        </span>
+        {ALL_STAND_SECTORS.map((sector) => {
+          const active = selected.kind === 'stand' && selected.sector === sector;
+          const lvl = club.complex.stadium[sector];
+          return (
+            <button
+              key={sector}
+              type="button"
+              onClick={() => handleSelect({ kind: 'stand', sector })}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                active
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              {STAND_SHORT_LABELS[sector]}{' '}
+              <span className={active ? 'text-slate-900' : 'text-emerald-400'}>
+                {lvl === 0 ? '+' : `N${lvl}`}
+              </span>
+            </button>
+          );
+        })}
+
+        <span className="ml-2 px-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+          Prédios:
+        </span>
+        {ALL_FACILITIES.map((key) => {
+          const active = selected.kind === 'facility' && selected.key === key;
+          const lvl = club.complex[key];
+          return (
+            <button
+              key={key}
+              type="button"
+              onClick={() => handleSelect({ kind: 'facility', key })}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                active
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'bg-slate-800/90 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              {FACILITY_CATALOG[key].shortName}{' '}
+              <span className={active ? 'text-slate-900' : 'text-sky-300'}>N{lvl}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

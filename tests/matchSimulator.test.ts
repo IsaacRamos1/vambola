@@ -181,7 +181,16 @@ describe('matchSimulator — validação estatística e realismo', () => {
       id: 'home-advantage',
       tactics: { formation: '4-4-2', posture: 'balanced' },
       complex: {
-        stadium: { north: 8, south: 8, east: 8, west: 8 },
+        stadium: {
+          north: 8,
+          northeast: 8,
+          east: 8,
+          southeast: 8,
+          south: 8,
+          southwest: 8,
+          west: 8,
+          northwest: 8,
+        },
         pitchAndLighting: 8,
         trainingCenter: 5,
         medicalDept: 5,

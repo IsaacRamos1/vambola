@@ -40,11 +40,15 @@ export interface KitColors {
 }
 
 export interface StadiumStands {
-  /** Níveis de 1 a 10 por setor */
+  /** Níveis de 0 (vazio) a 10 por segmento (4 retas + 4 cantos = 8 estruturas) */
   north: number;
-  south: number;
+  northeast: number;
   east: number;
+  southeast: number;
+  south: number;
+  southwest: number;
   west: number;
+  northwest: number;
 }
 
 export interface SportsComplex {

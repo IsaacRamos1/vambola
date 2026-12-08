@@ -33,8 +33,26 @@ describe('tacticalModel', () => {
   });
 
   it('computes stadium capacity and home advantage respecting neutral venues', () => {
-    const smallCap = calculateStadiumCapacity({ north: 1, south: 1, east: 1, west: 1 });
-    const bigCap = calculateStadiumCapacity({ north: 8, south: 8, east: 8, west: 8 });
+    const smallCap = calculateStadiumCapacity({
+      north: 1,
+      northeast: 0,
+      east: 0,
+      southeast: 0,
+      south: 1,
+      southwest: 0,
+      west: 0,
+      northwest: 0,
+    });
+    const bigCap = calculateStadiumCapacity({
+      north: 8,
+      northeast: 8,
+      east: 8,
+      southeast: 8,
+      south: 8,
+      southwest: 8,
+      west: 8,
+      northwest: 8,
+    });
     expect(bigCap).toBeGreaterThan(smallCap);
 
     const homeBig = calculateHomeAdvantageBonus(

@@ -252,10 +252,38 @@ export function calculatePlayerOverall(player: Player): number {
   return Math.round(clamp(score, 1, 99));
 }
 
+const STRAIGHT_STAND_CAPACITY = [
+  0, 600, 1400, 2400, 3600, 5000, 6500, 8000, 9500, 11000, 12500,
+];
+const CORNER_STAND_CAPACITY = [
+  0, 400, 900, 1500, 2200, 3000, 3800, 4600, 5500, 6500, 7500,
+];
+
+export function getSectorCapacity(
+  sector: keyof StadiumStands,
+  level: number,
+): number {
+  const lvl = Math.round(clamp(level, 0, 10));
+  const isCorner =
+    sector === 'northeast' ||
+    sector === 'southeast' ||
+    sector === 'southwest' ||
+    sector === 'northwest';
+  return isCorner ? CORNER_STAND_CAPACITY[lvl] : STRAIGHT_STAND_CAPACITY[lvl];
+}
+
 export function calculateStadiumCapacity(stands: StadiumStands): number {
-  // Cada nível por setor acrescenta ~1.250 lugares (nível 1x4 = 5.000; nível 10x4 = 50.000)
-  const totalLevels = stands.north + stands.south + stands.east + stands.west;
-  return totalLevels * 1250;
+  const total =
+    getSectorCapacity('north', stands.north) +
+    getSectorCapacity('northeast', stands.northeast) +
+    getSectorCapacity('east', stands.east) +
+    getSectorCapacity('southeast', stands.southeast) +
+    getSectorCapacity('south', stands.south) +
+    getSectorCapacity('southwest', stands.southwest) +
+    getSectorCapacity('west', stands.west) +
+    getSectorCapacity('northwest', stands.northwest);
+  // Mínimo de 500 torcedores em pé ao redor do alambrado mesmo no estádio nível 0
+  return Math.max(500, total);
 }
 
 export function calculateHomeAdvantageBonus(

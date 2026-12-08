@@ -55,10 +55,42 @@ export const MAX_BUILDING_LEVEL = 10;
 
 export const STAND_LABELS: Record<StandSector, string> = {
   north: 'Arquibancada Norte',
-  south: 'Arquibancada Sul',
+  northeast: 'Setor Nordeste',
   east: 'Arquibancada Leste',
+  southeast: 'Setor Sudeste',
+  south: 'Arquibancada Sul',
+  southwest: 'Setor Sudoeste',
   west: 'Arquibancada Oeste',
+  northwest: 'Setor Noroeste',
 };
+
+export const STAND_SHORT_LABELS: Record<StandSector, string> = {
+  north: 'Norte',
+  northeast: 'NE',
+  east: 'Leste',
+  southeast: 'SE',
+  south: 'Sul',
+  southwest: 'SO',
+  west: 'Oeste',
+  northwest: 'NO',
+};
+
+export function getStandTierName(level: number): string {
+  if (level <= 0) return 'Terreno Vazio';
+  if (level === 1) return 'Arquibancada de Madeira';
+  if (level <= 3) return 'Arquibancada de Concreto';
+  if (level <= 5) return 'Setor Colorido do Clube';
+  if (level <= 7) return 'Anel Duplo Coberto';
+  return 'Arena VIP Panorâmica';
+}
+
+export function getPitchTierName(level: number): string {
+  if (level <= 2) return 'Terrão & Grama Falhada';
+  if (level <= 4) return 'Gramado Padrão';
+  if (level <= 6) return 'Gramado Listrado + Refletores';
+  if (level <= 8) return 'Gramado Xadrez Profissional';
+  return 'Tapete FIFA + LED Noturno';
+}
 
 export interface FacilityMeta {
   key: FacilityKey;
@@ -172,7 +204,8 @@ export const SPONSOR_OFFERS: SponsorOffer[] = [
 
 export function getStandUpgradeCost(currentLevel: number): number {
   if (currentLevel >= MAX_BUILDING_LEVEL) return 0;
-  return Math.round(18000 * Math.pow(1.48, currentLevel - 1) / 500) * 500;
+  if (currentLevel <= 0) return 11000;
+  return Math.round((15000 * Math.pow(1.42, currentLevel - 1)) / 500) * 500;
 }
 
 export function getFacilityUpgradeCost(
@@ -191,12 +224,17 @@ export function calculateSquadMatchSalaries(club: Club): number {
 }
 
 export function calculateComplexMaintenance(complex: SportsComplex): number {
+  const s = complex.stadium;
   const standLevels =
-    complex.stadium.north +
-    complex.stadium.south +
-    complex.stadium.east +
-    complex.stadium.west;
-  const stadiumMaint = standLevels * 450;
+    s.north +
+    s.northeast +
+    s.east +
+    s.southeast +
+    s.south +
+    s.southwest +
+    s.west +
+    s.northwest;
+  const stadiumMaint = standLevels * 260;
   const facilityMaint =
     complex.pitchAndLighting * FACILITY_CATALOG.pitchAndLighting.maintenancePerLevel +
     complex.trainingCenter * FACILITY_CATALOG.trainingCenter.maintenancePerLevel +
@@ -207,12 +245,17 @@ export function calculateComplexMaintenance(complex: SportsComplex): number {
 }
 
 export function estimateTicketPrice(club: Club): number {
+  const s = club.complex.stadium;
   const avgStand =
-    (club.complex.stadium.north +
-      club.complex.stadium.south +
-      club.complex.stadium.east +
-      club.complex.stadium.west) /
-    4;
+    (s.north +
+      s.northeast +
+      s.east +
+      s.southeast +
+      s.south +
+      s.southwest +
+      s.west +
+      s.northwest) /
+    8;
   return Math.round(18 + avgStand * 3.5 + club.prestige * 0.15);
 }
 

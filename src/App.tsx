@@ -99,7 +99,7 @@ export function App() {
         </div>
 
         {/* Navegação de Abas */}
-        <nav className="mx-auto flex max-w-7xl gap-1 overflow-x-auto px-4 pb-2">
+        <nav className="mx-auto flex max-w-7xl flex-wrap gap-1 px-4 pb-2.5">
           {NAV_TABS.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id;
             return (

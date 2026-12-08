@@ -96,11 +96,20 @@ function createInitialClub(): Club {
     prestige: 52,
     chemistry: 70,
     complex: {
-      stadium: { north: 2, south: 2, east: 1, west: 1 },
-      pitchAndLighting: 2,
-      trainingCenter: 2,
-      medicalDept: 2,
-      adminMarketing: 2,
+      stadium: {
+        north: 1,
+        northeast: 0,
+        east: 0,
+        southeast: 0,
+        south: 1,
+        southwest: 0,
+        west: 0,
+        northwest: 0,
+      },
+      pitchAndLighting: 1,
+      trainingCenter: 1,
+      medicalDept: 1,
+      adminMarketing: 1,
     },
     tactics: {
       formation: '4-4-2',
@@ -618,6 +627,35 @@ export const useGameStore = create<GameStore>()(
     }),
     {
       name: 'vambola-save-v1',
+      merge: (persistedState, currentState) => {
+        const persisted = persistedState as Partial<GameStore> | undefined;
+        if (!persisted?.club?.complex?.stadium) {
+          return { ...currentState, ...persisted };
+        }
+        const s = persisted.club.complex.stadium as Partial<
+          GameStore['club']['complex']['stadium']
+        >;
+        return {
+          ...currentState,
+          ...persisted,
+          club: {
+            ...persisted.club,
+            complex: {
+              ...persisted.club.complex,
+              stadium: {
+                north: s.north ?? 1,
+                northeast: s.northeast ?? 0,
+                east: s.east ?? 0,
+                southeast: s.southeast ?? 0,
+                south: s.south ?? 1,
+                southwest: s.southwest ?? 0,
+                west: s.west ?? 0,
+                northwest: s.northwest ?? 0,
+              },
+            },
+          },
+        };
+      },
       partialize: (state) => ({
         version: state.version,
         hasCompletedOnboarding: state.hasCompletedOnboarding,
