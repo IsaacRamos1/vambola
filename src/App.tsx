@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Building2,
   Dumbbell,
+  Infinity as InfinityIcon,
   Palette,
   Swords,
   Users,
@@ -35,6 +36,8 @@ export function App() {
   const club = useGameStore((s) => s.club);
   const round = useGameStore((s) => s.round);
   const hasCompletedOnboarding = useGameStore((s) => s.hasCompletedOnboarding);
+  const infiniteMoney = useGameStore((s) => s.infiniteMoney);
+  const toggleInfiniteMoney = useGameStore((s) => s.toggleInfiniteMoney);
 
   const [activeTab, setActiveTab] = useState<TabId>('complex');
   const [muted, setMuted] = useState<boolean>(false);
@@ -70,9 +73,13 @@ export function App() {
               <div className="flex items-center gap-3 text-xs text-slate-400">
                 <span>
                   Caixa:{' '}
-                  <strong className={club.funds >= 0 ? 'text-emerald-300' : 'text-rose-400'}>
-                    R$ {club.funds.toLocaleString('pt-BR')}
-                  </strong>
+                  {infiniteMoney ? (
+                    <strong className="text-amber-300">∞ Infinito</strong>
+                  ) : (
+                    <strong className={club.funds >= 0 ? 'text-emerald-300' : 'text-rose-400'}>
+                      R$ {club.funds.toLocaleString('pt-BR')}
+                    </strong>
+                  )}
                 </span>
                 <span>
                   Entrosamento: <strong className="text-violet-300">{club.chemistry}</strong>
@@ -83,6 +90,23 @@ export function App() {
 
           {/* Controles rápidos */}
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                matchAudio.playClick();
+                toggleInfiniteMoney();
+              }}
+              title="Alternar modo dinheiro infinito para testes"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                infiniteMoney
+                  ? 'border-amber-400/60 bg-amber-500/20 text-amber-300'
+                  : 'border-slate-700 bg-slate-800/80 text-slate-300 hover:border-amber-400/50'
+              }`}
+            >
+              <InfinityIcon className="h-4 w-4" />
+              {infiniteMoney ? 'Infinito ON' : 'Infinito OFF'}
+            </button>
+
             <button
               type="button"
               onClick={handleToggleMute}

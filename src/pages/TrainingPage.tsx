@@ -21,6 +21,7 @@ const ATTR_LABELS: Record<string, string> = {
 
 export function TrainingPage() {
   const club = useGameStore((s) => s.club);
+  const infiniteMoney = useGameStore((s) => s.infiniteMoney);
   const runTraining = useGameStore((s) => s.runTraining);
   const runMedicalRecovery = useGameStore((s) => s.runMedicalRecovery);
 
@@ -88,7 +89,7 @@ export function TrainingPage() {
             <button
               type="button"
               onClick={handleMedical}
-              disabled={club.funds < dmCost}
+              disabled={!infiniteMoney && club.funds < dmCost}
               className="inline-flex items-center gap-1.5 rounded-lg bg-rose-500/20 px-3 py-1.5 text-xs font-bold text-rose-200 ring-1 ring-rose-500/40 transition hover:bg-rose-500/30 disabled:opacity-40"
             >
               <Zap className="h-3.5 w-3.5" />
@@ -118,7 +119,7 @@ export function TrainingPage() {
             4,
             Math.round(program.baseEnergyCost * (1 - (ctLevel - 1) * 0.03)),
           );
-          const canAfford = club.funds >= program.cost;
+          const canAfford = infiniteMoney || club.funds >= program.cost;
 
           return (
             <div

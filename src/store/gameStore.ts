@@ -57,6 +57,7 @@ export interface ClubIdentityUpdate {
 interface PersistedCareerData {
   version: 1;
   hasCompletedOnboarding: boolean;
+  infiniteMoney: boolean;
   round: number;
   club: Club;
   transactions: FinancialTransaction[];
@@ -66,6 +67,7 @@ interface PersistedCareerData {
 
 interface GameStore extends PersistedCareerData {
   completeOnboarding: (identity?: ClubIdentityUpdate) => void;
+  toggleInfiniteMoney: () => void;
   updateClubIdentity: (identity: ClubIdentityUpdate) => void;
   upgradeStand: (sector: StandSector) => { ok: boolean; message: string };
   upgradeFacility: (key: FacilityKey) => { ok: boolean; message: string };
@@ -130,6 +132,7 @@ function createInitialCareerData(): PersistedCareerData {
   return {
     version: 1,
     hasCompletedOnboarding: false,
+    infiniteMoney: true,
     round: 1,
     club: createInitialClub(),
     transactions: [
@@ -255,15 +258,19 @@ export const useGameStore = create<GameStore>()(
         }));
       },
 
+      toggleInfiniteMoney: () => {
+        set((state) => ({ infiniteMoney: !state.infiniteMoney }));
+      },
+
       upgradeStand: (sector) => {
-        const { club, round, transactions } = get();
+        const { club, round, transactions, infiniteMoney } = get();
         const currentLevel = safeInt(club.complex.stadium[sector], 0, 0, MAX_BUILDING_LEVEL);
         if (currentLevel >= MAX_BUILDING_LEVEL) {
           return { ok: false, message: 'Este setor já atingiu o nível máximo.' };
         }
         const cost = getStandUpgradeCost(currentLevel);
         const currentFunds = safeMoney(club.funds, 0);
-        if (currentFunds < cost) {
+        if (!infiniteMoney && currentFunds < cost) {
           return {
             ok: false,
             message: `Saldo insuficiente. Necessário R$ ${cost.toLocaleString('pt-BR')}.`,
@@ -274,7 +281,7 @@ export const useGameStore = create<GameStore>()(
         set({
           club: {
             ...club,
-            funds: currentFunds - cost,
+            funds: infiniteMoney ? currentFunds : currentFunds - cost,
             prestige: clamp(safeInt(club.prestige, 50, 1, 99) + 1, 1, 99),
             complex: {
               ...club.complex,
@@ -304,13 +311,14 @@ export const useGameStore = create<GameStore>()(
       },
 
       upgradeFacility: (key) => {
-        const { club, round, transactions } = get();
-        const currentLevel = club.complex[key];
+        const { club, round, transactions, infiniteMoney } = get();
+        const currentLevel = safeInt(club.complex[key], 1, 1, MAX_BUILDING_LEVEL);
         if (currentLevel >= MAX_BUILDING_LEVEL) {
           return { ok: false, message: 'Esta estrutura já está no nível máximo.' };
         }
         const cost = getFacilityUpgradeCost(key, currentLevel);
-        if (club.funds < cost) {
+        const currentFunds = safeMoney(club.funds, 0);
+        if (!infiniteMoney && currentFunds < cost) {
           return {
             ok: false,
             message: `Saldo insuficiente. Necessário R$ ${cost.toLocaleString('pt-BR')}.`,
@@ -321,8 +329,8 @@ export const useGameStore = create<GameStore>()(
         set({
           club: {
             ...club,
-            funds: club.funds - cost,
-            prestige: clamp(club.prestige + 1, 1, 99),
+            funds: infiniteMoney ? currentFunds : currentFunds - cost,
+            prestige: clamp(safeInt(club.prestige, 50, 1, 99) + 1, 1, 99),
             complex: {
               ...club.complex,
               [key]: nextLevel,
@@ -378,7 +386,7 @@ export const useGameStore = create<GameStore>()(
       },
 
       runTraining: (programId) => {
-        const { club, round, transactions } = get();
+        const { club, round, transactions, infiniteMoney } = get();
         const program = getTrainingProgram(programId);
 
         if (club.complex.trainingCenter < program.minCTLevel) {
@@ -387,7 +395,7 @@ export const useGameStore = create<GameStore>()(
             message: `Requer Centro de Treinamento nível ${program.minCTLevel}.`,
           };
         }
-        if (club.funds < program.cost) {
+        if (!infiniteMoney && club.funds < program.cost) {
           return {
             ok: false,
             message: `Saldo insuficiente. Necessário R$ ${program.cost.toLocaleString('pt-BR')}.`,
@@ -402,8 +410,12 @@ export const useGameStore = create<GameStore>()(
           };
         }
 
+        const nextClub = infiniteMoney
+          ? { ...result.updatedClub, funds: club.funds }
+          : result.updatedClub;
+
         set({
-          club: result.updatedClub,
+          club: nextClub,
           transactions: [
             {
               id: makeTxId('tx-train'),
@@ -425,9 +437,9 @@ export const useGameStore = create<GameStore>()(
       },
 
       runMedicalRecovery: () => {
-        const { club, round, transactions } = get();
+        const { club, round, transactions, infiniteMoney } = get();
         const cost = getMedicalSessionCost(club.complex.medicalDept);
-        if (club.funds < cost) {
+        if (!infiniteMoney && club.funds < cost) {
           return {
             ok: false,
             message: `Saldo insuficiente. Necessário R$ ${cost.toLocaleString('pt-BR')}.`,
@@ -435,8 +447,11 @@ export const useGameStore = create<GameStore>()(
         }
 
         const res = executeMedicalRecovery(club, false);
+        const nextClub = infiniteMoney
+          ? { ...res.updatedClub, funds: club.funds }
+          : res.updatedClub;
         set({
-          club: res.updatedClub,
+          club: nextClub,
           transactions: [
             {
               id: makeTxId('tx-med'),
@@ -645,6 +660,7 @@ export const useGameStore = create<GameStore>()(
         const payload: PersistedCareerData = {
           version: 1,
           hasCompletedOnboarding: s.hasCompletedOnboarding,
+          infiniteMoney: s.infiniteMoney,
           round: s.round,
           club: s.club,
           transactions: s.transactions,
@@ -732,6 +748,8 @@ export const useGameStore = create<GameStore>()(
         return {
           ...currentState,
           ...persisted,
+          infiniteMoney:
+            typeof persisted.infiniteMoney === 'boolean' ? persisted.infiniteMoney : true,
           round: safeInt(persisted.round, currentState.round, 1, 99999),
           club: cleanClub,
           transactions: cleanTransactions,
@@ -753,6 +771,7 @@ export const useGameStore = create<GameStore>()(
       partialize: (state) => ({
         version: state.version,
         hasCompletedOnboarding: state.hasCompletedOnboarding,
+        infiniteMoney: state.infiniteMoney,
         round: state.round,
         club: state.club,
         transactions: state.transactions,

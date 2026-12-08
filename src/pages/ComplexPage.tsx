@@ -62,6 +62,7 @@ function formatMoney(value: number): string {
 
 export function ComplexPage() {
   const club = useGameStore((s) => s.club);
+  const infiniteMoney = useGameStore((s) => s.infiniteMoney);
   const upgradeStand = useGameStore((s) => s.upgradeStand);
   const upgradeFacility = useGameStore((s) => s.upgradeFacility);
   const addTestFunds = useGameStore((s) => s.addTestFunds);
@@ -104,7 +105,7 @@ export function ComplexPage() {
       ? getStandUpgradeCost(selectedLevel)
       : getFacilityUpgradeCost(selected.key, selectedLevel);
   const isMaxLevel = selectedLevel >= MAX_BUILDING_LEVEL;
-  const canAfford = !isMaxLevel && club.funds >= selectedCost;
+  const canAfford = !isMaxLevel && (infiniteMoney || club.funds >= selectedCost);
 
   const currentCapacity =
     selected.kind === 'stand'
