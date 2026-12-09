@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import complexBg from '../assets/complex-bg.jpg';
 import type { Club } from '../types';
 import type { FacilityKey, StandSector } from '../engine/economy';
 import {
@@ -19,28 +20,87 @@ interface IsometricComplexMapProps {
   onSelect: (selection: ComplexSelection) => void;
 }
 
-const VIEW_W = 1200;
-const VIEW_H = 740;
-const OX = 610;
-const OY = 415;
-const COS = 0.866;
-const SIN = 0.45;
+const VIEW_W = 1600;
+const VIEW_H = 842;
 
-const INK = '#1e293b';
+// Centro e dimensões exatas da praça circular de pedra do background.jpeg (1600x842)
+const SCX = 756;
+const SCY = 450;
+const RX_INNER = 178;
+const RY_INNER = 90;
 
-type Pt3 = [number, number, number];
+// Contorno quente de arte cartoon combinando com o traço do background.jpeg
+const INK = '#3b2f23';
 
-function iso(x: number, y: number, z = 0): [number, number] {
-  return [OX + (x - y) * COS, OY + (x + y) * SIN - z];
+// 8 segmentos radiais de 43° (com 2° de respiro entre setores — zero sobreposição matemática!)
+const SECTOR_ANGLES: Record<StandSector, [number, number]> = {
+  north: [-111.5, -68.5],
+  northeast: [-66.5, -23.5],
+  east: [-21.5, 21.5],
+  southeast: [23.5, 66.5],
+  south: [68.5, 111.5],
+  southwest: [113.5, 156.5],
+  west: [158.5, 201.5],
+  northwest: [-156.5, -113.5],
+};
+
+function ePt(angleDeg: number, rx: number, ry: number, z = 0): [number, number] {
+  const rad = (angleDeg * Math.PI) / 180;
+  return [SCX + Math.cos(rad) * rx, SCY + Math.sin(rad) * ry - z];
 }
 
-function pts(points: Pt3[]): string {
-  return points
-    .map(([x, y, z]) => {
-      const [sx, sy] = iso(x, y, z);
-      return `${sx.toFixed(1)},${sy.toFixed(1)}`;
-    })
-    .join(' ');
+function fmtPt([x, y]: [number, number]): string {
+  return `${x.toFixed(1)},${y.toFixed(1)}`;
+}
+
+/**
+ * Gera um arco anular elíptico suave em 2.5D entre (rxIn, ryIn, zIn) e (rxOut, ryOut, zOut).
+ */
+function annularArcPath(
+  a0: number,
+  a1: number,
+  rxIn: number,
+  ryIn: number,
+  rxOut: number,
+  ryOut: number,
+  zIn: number,
+  zOut: number,
+): string {
+  const p0In = ePt(a0, rxIn, ryIn, zIn);
+  const p1In = ePt(a1, rxIn, ryIn, zIn);
+  const p1Out = ePt(a1, rxOut, ryOut, zOut);
+  const p0Out = ePt(a0, rxOut, ryOut, zOut);
+  return [
+    `M ${fmtPt(p0In)}`,
+    `A ${rxIn.toFixed(1)} ${ryIn.toFixed(1)} 0 0 1 ${fmtPt(p1In)}`,
+    `L ${fmtPt(p1Out)}`,
+    `A ${rxOut.toFixed(1)} ${ryOut.toFixed(1)} 0 0 0 ${fmtPt(p0Out)}`,
+    'Z',
+  ].join(' ');
+}
+
+/**
+ * Gera uma parede cilíndrica curva ligando a mesma elipse de zBot até zTop.
+ */
+function curvedWallPath(
+  a0: number,
+  a1: number,
+  rx: number,
+  ry: number,
+  zBot: number,
+  zTop: number,
+): string {
+  const p0Bot = ePt(a0, rx, ry, zBot);
+  const p1Bot = ePt(a1, rx, ry, zBot);
+  const p1Top = ePt(a1, rx, ry, zTop);
+  const p0Top = ePt(a0, rx, ry, zTop);
+  return [
+    `M ${fmtPt(p0Bot)}`,
+    `A ${rx.toFixed(1)} ${ry.toFixed(1)} 0 0 1 ${fmtPt(p1Bot)}`,
+    `L ${fmtPt(p1Top)}`,
+    `A ${rx.toFixed(1)} ${ry.toFixed(1)} 0 0 0 ${fmtPt(p0Top)}`,
+    'Z',
+  ].join(' ');
 }
 
 function darkenHex(hex: string, factor: number): string {
@@ -62,118 +122,6 @@ function mixHex(hexA: string, hexB: string, t: number): string {
   return `rgb(${r}, ${g}, ${bl})`;
 }
 
-interface BoxProps {
-  x0: number;
-  x1: number;
-  y0: number;
-  y1: number;
-  z0: number;
-  z1: number;
-  topColor: string;
-  leftColor: string;
-  rightColor: string;
-  stroke?: string;
-  strokeWidth?: number;
-}
-
-function IsoBox({
-  x0,
-  x1,
-  y0,
-  y1,
-  z0,
-  z1,
-  topColor,
-  leftColor,
-  rightColor,
-  stroke = INK,
-  strokeWidth = 1.35,
-}: BoxProps) {
-  return (
-    <g strokeLinejoin="round">
-      <polygon
-        points={pts([
-          [x0, y1, z0],
-          [x1, y1, z0],
-          [x1, y1, z1],
-          [x0, y1, z1],
-        ])}
-        fill={leftColor}
-        stroke={stroke}
-        strokeWidth={strokeWidth}
-      />
-      <polygon
-        points={pts([
-          [x1, y0, z0],
-          [x1, y1, z0],
-          [x1, y1, z1],
-          [x1, y0, z1],
-        ])}
-        fill={rightColor}
-        stroke={stroke}
-        strokeWidth={strokeWidth}
-      />
-      <polygon
-        points={pts([
-          [x0, y0, z1],
-          [x1, y0, z1],
-          [x1, y1, z1],
-          [x0, y1, z1],
-        ])}
-        fill={topColor}
-        stroke={stroke}
-        strokeWidth={strokeWidth}
-      />
-    </g>
-  );
-}
-
-function CartoonTree({ x, y, scale = 1 }: { x: number; y: number; scale?: number }) {
-  const [sx, sy] = iso(x, y, 0);
-  return (
-    <g transform={`translate(${sx}, ${sy}) scale(${scale})`}>
-      <ellipse cx="5" cy="2" rx="14" ry="6.5" fill="rgba(15,23,42,0.2)" />
-      <rect
-        x="-3.5"
-        y="-14"
-        width="7"
-        height="16"
-        rx="2.5"
-        fill="#92400e"
-        stroke={INK}
-        strokeWidth="1.6"
-      />
-      <circle cx="0" cy="-23" r="13" fill="#4d7c0f" stroke={INK} strokeWidth="1.8" />
-      <circle cx="-5" cy="-26" r="8.5" fill="#84cc16" />
-      <circle cx="5" cy="-20" r="6.5" fill="#3f6212" />
-      <ellipse cx="-7" cy="-29" rx="3" ry="1.8" fill="#bef264" />
-    </g>
-  );
-}
-
-function CartoonCloud({ x, y, scale = 1 }: { x: number; y: number; scale?: number }) {
-  return (
-    <g transform={`translate(${x}, ${y}) scale(${scale})`}>
-      <path
-        d="M -38 10 C -48 10 -52 -4 -40 -8 C -38 -22 -18 -26 -8 -16 C 0 -28 24 -26 28 -12 C 42 -12 46 2 36 10 Z"
-        fill="#ffffff"
-        stroke="#bae6fd"
-        strokeWidth="2.5"
-        strokeLinejoin="round"
-      />
-      <path
-        d="M -34 7 L 32 7"
-        stroke="#e0f2fe"
-        strokeWidth="3"
-        strokeLinecap="round"
-      />
-    </g>
-  );
-}
-
-const PX = 148;
-const PY = 96;
-
 export function IsometricComplexMap({
   club,
   selected,
@@ -194,15 +142,14 @@ export function IsometricComplexMap({
   const isSelectedFacility = (key: FacilityKey) =>
     selected.kind === 'facility' && selected.key === key;
 
-  const setStandHover = (sector: StandSector, anchor: Pt3) => {
+  const setStandHover = (sector: StandSector, sx: number, sy: number) => {
     const level = stands[sector];
-    const [sx, sy] = iso(anchor[0], anchor[1], anchor[2]);
     setHovered({
       title: STAND_LABELS[sector],
       subtitle: getStandTierName(level),
       stat:
         level === 0
-          ? 'Terreno vazio — clique para construir'
+          ? 'Terreno livre — clique para construir'
           : `${getSectorCapacity(sector, level).toLocaleString('pt-BR')} lugares`,
       badge: level === 0 ? 'Vazio' : `Nv. ${level}/10`,
       x: sx,
@@ -210,9 +157,8 @@ export function IsometricComplexMap({
     });
   };
 
-  const setFacilityHover = (key: FacilityKey, anchor: Pt3) => {
+  const setFacilityHover = (key: FacilityKey, sx: number, sy: number) => {
     const level = club.complex[key];
-    const [sx, sy] = iso(anchor[0], anchor[1], anchor[2]);
     setHovered({
       title: FACILITY_CATALOG[key].name,
       subtitle:
@@ -227,128 +173,70 @@ export function IsometricComplexMap({
   };
 
   /**
-   * 8 Segmentos do Estádio com salto arquitetônico dramático e imponente (N0 → N10):
-   * N0: Terreno baldio / estacas
-   * N1: Madeira rústica bem baixa (várzea)
-   * N2-N3: Concreto municipal + escadarias amarelas + placas de campo
-   * N4-N5: Setor colorido do clube + pilares + bandeiras tremulando
-   * N6: Marquise metálica inclinada com treliças + sombra projetada
-   * N7: Anel Duplo + guarda-corpo de vidro + torres de refletores nos cantos
-   * N8: Camarotes VIP panorâmicos de vidro + faixa LED neon + fachada moderna
-   * N9: Mega-Arena com teto arqueado nervurado + torres espirais douradas nos cantos
-   * N10: Arena Monumental Lendária com coroa iluminada, claraboias translúcidas e fachos de luz
+   * Renderiza cada um dos 8 arcos curvos do estádio oval encaixado na praça circular!
+   * Salto visual imponente do N0 (terreno) até o N10 (Mega-Arena curva com teto de vidro,
+   * anel LED, torres espirais douradas e fachos de luz).
    */
-  const renderStandSegment = (sector: StandSector) => {
+  const renderCurvedStand = (sector: StandSector) => {
     const level = stands[sector];
     const active = isSelectedStand(sector);
-    const isCorner =
+    const [a0, a1] = SECTOR_ANGLES[sector];
+    const midA = (a0 + a1) / 2;
+
+    const isFrontArc =
+      sector === 'south' || sector === 'southwest' || sector === 'southeast';
+    const isCornerArc =
       sector === 'northeast' ||
       sector === 'southeast' ||
       sector === 'southwest' ||
       sector === 'northwest';
-    const isFront =
-      sector === 'south' || sector === 'east' || sector === 'southeast';
 
-    // Curva exponencial de imponência: N1 minúsculo (14px) até N10 monumental (134px!)
-    const depthTable = [42, 34, 46, 54, 62, 68, 74, 80, 86, 90, 94];
-    const heightTable = [0, 14, 25, 36, 50, 62, 76, 92, 108, 122, 136];
+    // Expansão radial e vertical progressiva (fica 100% dentro da praça circular de pedra 308x165!)
+    const extraRxTable = [44, 38, 52, 62, 72, 80, 88, 95, 102, 108, 114];
+    const extraRyTable = [24, 21, 28, 34, 40, 45, 50, 54, 58, 62, 66];
+    const heightTable = [0, 12, 24, 34, 48, 60, 74, 88, 102, 116, 130];
 
-    const depth = depthTable[level] ?? 42;
-    const rawHeight = heightTable[level] ?? 0;
-    // Setores frontais usam cutaway suave (56%) para exibir fachada imponente sem esconder o gramado
-    const height = isFront ? rawHeight * 0.56 : rawHeight;
+    const rxOut = RX_INNER + (extraRxTable[level] ?? 44);
+    const ryOut = RY_INNER + (extraRyTable[level] ?? 24);
+    const rawH = heightTable[level] ?? 0;
+    // Cutaway suave nos 3 arcos frontais para exibir a fachada curva imponente sem esconder o gramado
+    const h = isFrontArc ? rawH * 0.54 : rawH;
 
-    let x0 = 0;
-    let x1 = 0;
-    let y0 = 0;
-    let y1 = 0;
-
-    switch (sector) {
-      case 'north':
-        x0 = -PX;
-        x1 = PX;
-        y0 = -PY - depth;
-        y1 = -PY;
-        break;
-      case 'south':
-        x0 = -PX;
-        x1 = PX;
-        y0 = PY;
-        y1 = PY + depth;
-        break;
-      case 'west':
-        x0 = -PX - depth;
-        x1 = -PX;
-        y0 = -PY;
-        y1 = PY;
-        break;
-      case 'east':
-        x0 = PX;
-        x1 = PX + depth;
-        y0 = -PY;
-        y1 = PY;
-        break;
-      case 'northwest':
-        x0 = -PX - depth;
-        x1 = -PX;
-        y0 = -PY - depth;
-        y1 = -PY;
-        break;
-      case 'northeast':
-        x0 = PX;
-        x1 = PX + depth;
-        y0 = -PY - depth;
-        y1 = -PY;
-        break;
-      case 'southwest':
-        x0 = -PX - depth;
-        x1 = -PX;
-        y0 = PY;
-        y1 = PY + depth;
-        break;
-      case 'southeast':
-        x0 = PX;
-        x1 = PX + depth;
-        y0 = PY;
-        y1 = PY + depth;
-        break;
-    }
-
-    const cx = (x0 + x1) / 2;
-    const cy = (y0 + y1) / 2;
-
-    // Altura visual do topo incluindo cobertura/camarote para posicionar o pin
     const roofExtra =
       level >= 10
-        ? isFront
-          ? 20
-          : 34
+        ? isFrontArc
+          ? 16
+          : 28
         : level >= 8
-          ? isFront
-            ? 14
-            : 24
+          ? isFrontArc
+            ? 12
+            : 20
           : level >= 6
-            ? isFront
-              ? 8
-              : 14
+            ? isFrontArc
+              ? 6
+              : 12
             : 0;
-    const pinPos = iso(cx, cy, height + roofExtra + 12);
 
-    // Paleta cartoon por tier
-    const seatMainColor =
+    const pinRFrac = isFrontArc ? 0.72 : 0.62;
+    const pinRx = RX_INNER + (rxOut - RX_INNER) * pinRFrac;
+    const pinRy = RY_INNER + (ryOut - RY_INNER) * pinRFrac;
+    const [pinX, pinY] = ePt(midA, pinRx, pinRy, h + roofExtra + 10);
+
+    // Cores cartoonescas quentes
+    const seatMain =
       level <= 1
-        ? '#c26d1f' // Madeira quente
+        ? '#c77a32' // Madeira rústica quente
         : level <= 3
-          ? '#a8b5c4' // Concreto limpo
+          ? '#a8b5c2' // Concreto limpo
           : mixHex(primary, '#ffffff', 0.08); // Cores vibrantes do clube
-    const seatDarkColor =
+    const seatShade =
       level <= 1
-        ? '#78350f'
+        ? '#8c4c17'
         : level <= 3
-          ? '#64748b'
+          ? '#758596'
           : darkenHex(primary, 0.72);
-    const facadeLight = level >= 9 ? '#f8fafc' : level >= 6 ? '#f1f5f9' : '#e2e8f0';
-    const facadeShade = level >= 9 ? '#cbd5e1' : level >= 6 ? '#cbd5e1' : '#94a3b8';
+    const facadeMain = level >= 9 ? '#f8fafc' : level >= 6 ? '#f1f5f9' : '#e7e2d5';
+    const facadeDark = level >= 9 ? '#cbd5e1' : level >= 6 ? '#cbd5e1' : '#c6bfb0';
 
     const tierCount =
       level === 0
@@ -365,557 +253,457 @@ export function IsometricComplexMap({
                   ? 8
                   : 9;
 
-    const renderStandBody = () => {
+    const renderBody = () => {
       if (level === 0) {
         return (
           <g>
-            {/* Terreno baldio / área de construção demarcada */}
-            <polygon
-              points={pts([
-                [x0, y0, 0],
-                [x1, y0, 0],
-                [x1, y1, 0],
-                [x0, y1, 0],
-              ])}
-              fill="#a3b18a"
-              fillOpacity="0.6"
-              stroke={active ? '#fbbf24' : '#475569'}
-              strokeWidth={active ? '3' : '1.6'}
-              strokeDasharray="6 4"
+            {/* Arco de terreno livre sobre a areia da praça */}
+            <path
+              d={annularArcPath(a0, a1, RX_INNER + 4, RY_INNER + 2, RX_INNER + 54, RY_INNER + 28, 0, 0)}
+              fill="#d8c39e"
+              fillOpacity="0.45"
+              stroke={active ? '#f59e0b' : '#8b7355'}
+              strokeWidth={active ? '3' : '1.8'}
+              strokeDasharray="7 5"
             />
-            {/* Estacas rústicas de cerca */}
-            <polygon
-              points={pts([
-                [x0 + 7, y0 + 7, 0],
-                [x1 - 7, y0 + 7, 0],
-                [x1 - 7, y1 - 7, 0],
-                [x0 + 7, y1 - 7, 0],
-              ])}
-              fill="none"
-              stroke="#78350f"
-              strokeOpacity="0.45"
-              strokeWidth="1.5"
-            />
+            {/* Estacas fofas de madeira marcando o lote */}
+            {[a0 + 6, midA, a1 - 6].map((ang, idx) => {
+              const [sx, sy] = ePt(ang, RX_INNER + 50, RY_INNER + 26, 0);
+              return (
+                <rect
+                  key={idx}
+                  x={sx - 2.5}
+                  y={sy - 9}
+                  width="5"
+                  height="10"
+                  rx="1.5"
+                  fill="#a16207"
+                  stroke={INK}
+                  strokeWidth="1.2"
+                />
+              );
+            })}
           </g>
         );
       }
 
-      const steps = [];
+      // 1. Degraus curvos concêntricos (subindo do gramado para a borda externa)
+      const tiers = [];
       for (let i = 0; i < tierCount; i++) {
-        const frac0 = i / tierCount;
-        const frac1 = (i + 1) / tierCount;
-        const zTop = ((i + 1) / tierCount) * height;
-        const zBot = (i / tierCount) * height;
+        const t0 = i / tierCount;
+        const t1 = (i + 1) / tierCount;
+        const rInX = RX_INNER + (rxOut - RX_INNER) * t0;
+        const rInY = RY_INNER + (ryOut - RY_INNER) * t0;
+        const rOutX = RX_INNER + (rxOut - RX_INNER) * t1;
+        const rOutY = RY_INNER + (ryOut - RY_INNER) * t1;
+        const z0 = h * t0;
+        const z1 = h * t1;
 
-        // Divisão de 2º anel (N7+) e faixa VIP intermediária (N8+)
-        const isDeckDivider = level >= 7 && i === Math.floor(tierCount / 2);
-        const isVipRibbon = level >= 8 && i === Math.floor(tierCount / 2) + 1;
+        const isMidConcourse = level >= 7 && i === Math.floor(tierCount / 2);
+        const isVipGlassBand = level >= 8 && i === Math.floor(tierCount / 2) + 1;
 
-        const stepColor = isDeckDivider
-          ? '#1e293b'
-          : isVipRibbon
+        const fill = isMidConcourse
+          ? '#273449'
+          : isVipGlassBand
             ? '#38bdf8'
             : i % 2 === 0
-              ? seatMainColor
-              : mixHex(seatMainColor, '#ffffff', 0.18);
+              ? seatMain
+              : mixHex(seatMain, '#ffffff', 0.2);
 
-        const leftFace = i === tierCount - 1 && isFront ? facadeLight : seatDarkColor;
-        const rightFace =
-          i === tierCount - 1 && isFront ? facadeShade : darkenHex(seatDarkColor, 0.84);
-
-        if (isCorner) {
-          const bandA =
-            sector === 'northwest'
-              ? { sx0: x1 - frac1 * depth, sx1: x1, sy0: y1 - frac1 * depth, sy1: y1 - frac0 * depth }
-              : sector === 'northeast'
-                ? { sx0: x0, sx1: x0 + frac1 * depth, sy0: y1 - frac1 * depth, sy1: y1 - frac0 * depth }
-                : sector === 'southwest'
-                  ? { sx0: x1 - frac1 * depth, sx1: x1, sy0: y0 + frac0 * depth, sy1: y0 + frac1 * depth }
-                  : { sx0: x0, sx1: x0 + frac1 * depth, sy0: y0 + frac0 * depth, sy1: y0 + frac1 * depth };
-
-          const bandB =
-            sector === 'northwest'
-              ? { sx0: x1 - frac1 * depth, sx1: x1 - frac0 * depth, sy0: y1 - frac0 * depth, sy1: y1 }
-              : sector === 'northeast'
-                ? { sx0: x0 + frac0 * depth, sx1: x0 + frac1 * depth, sy0: y1 - frac0 * depth, sy1: y1 }
-                : sector === 'southwest'
-                  ? { sx0: x1 - frac1 * depth, sx1: x1 - frac0 * depth, sy0: y0, sy1: y0 + frac0 * depth }
-                  : { sx0: x0 + frac0 * depth, sx1: x0 + frac1 * depth, sy0: y0, sy1: y0 + frac0 * depth };
-
-          steps.push(
-            <g key={i}>
-              <IsoBox
-                x0={bandA.sx0}
-                x1={bandA.sx1}
-                y0={bandA.sy0}
-                y1={bandA.sy1}
-                z0={zBot}
-                z1={zTop}
-                topColor={stepColor}
-                leftColor={leftFace}
-                rightColor={rightFace}
-                strokeWidth={1.1}
+        tiers.push(
+          <g key={i}>
+            {/* Espelho vertical de cada degrau para dar profundidade 3D real */}
+            {!isFrontArc && (
+              <path
+                d={curvedWallPath(a0, a1, rInX, rInY, z0, z1)}
+                fill={seatShade}
+                stroke={INK}
+                strokeWidth="0.9"
               />
-              {i > 0 && (
-                <IsoBox
-                  x0={bandB.sx0}
-                  x1={bandB.sx1}
-                  y0={bandB.sy0}
-                  y1={bandB.sy1}
-                  z0={zBot}
-                  z1={zTop}
-                  topColor={stepColor}
-                  leftColor={leftFace}
-                  rightColor={rightFace}
-                  strokeWidth={1.1}
-                />
-              )}
-            </g>,
-          );
-          continue;
-        }
-
-        let sx0 = x0;
-        let sx1 = x1;
-        let sy0 = y0;
-        let sy1 = y1;
-        if (sector === 'north') {
-          sy1 = y1 - frac0 * depth;
-          sy0 = y1 - frac1 * depth;
-        } else if (sector === 'south') {
-          sy0 = y0 + frac0 * depth;
-          sy1 = y0 + frac1 * depth;
-        } else if (sector === 'west') {
-          sx1 = x1 - frac0 * depth;
-          sx0 = x1 - frac1 * depth;
-        } else if (sector === 'east') {
-          sx0 = x0 + frac0 * depth;
-          sx1 = x0 + frac1 * depth;
-        }
-
-        steps.push(
-          <IsoBox
-            key={i}
-            x0={sx0}
-            x1={sx1}
-            y0={sy0}
-            y1={sy1}
-            z0={zBot}
-            z1={zTop}
-            topColor={stepColor}
-            leftColor={leftFace}
-            rightColor={rightFace}
-            strokeWidth={1.1}
-          />,
+            )}
+            {/* Superfície curva do degrau */}
+            <path
+              d={annularArcPath(a0, a1, rInX, rInY, rOutX, rOutY, z1, z1)}
+              fill={fill}
+              stroke={INK}
+              strokeWidth="1.05"
+            />
+          </g>,
         );
       }
 
-      // Cobertura / Marquise / Teto Arqueado Monumental (N6 → N10)
-      const renderRoofCanopy = () => {
+      // 2. Paredes radiais laterais (tampas 3D nas extremidades a0 e a1 do setor)
+      const sideCap = (ang: number, shade: string) => {
+        const pInBot = ePt(ang, RX_INNER, RY_INNER, 0);
+        const pOutBot = ePt(ang, rxOut, ryOut, 0);
+        const pOutTop = ePt(ang, rxOut, ryOut, h);
+        const pInTop = ePt(ang, RX_INNER, RY_INNER, Math.max(4, h * 0.14));
+        return (
+          <polygon
+            points={`${fmtPt(pInBot)} ${fmtPt(pOutBot)} ${fmtPt(pOutTop)} ${fmtPt(pInTop)}`}
+            fill={shade}
+            stroke={INK}
+            strokeWidth="1.5"
+            strokeLinejoin="round"
+          />
+        );
+      };
+
+      // 3. Fachada externa curva (muito visível nos setores frontais e laterais!)
+      const renderExteriorShell = () => (
+        <g>
+          {/* Sombra curva macia na praça */}
+          <path
+            d={annularArcPath(a0, a1, rxOut - 4, ryOut - 2, rxOut + 12, ryOut + 8, 0, 0)}
+            fill="rgba(30,41,59,0.22)"
+          />
+          {/* Parede cilíndrica externa principal */}
+          <path
+            d={curvedWallPath(a0, a1, rxOut, ryOut, 0, h)}
+            fill={isFrontArc ? facadeMain : facadeDark}
+            stroke={INK}
+            strokeWidth="2"
+          />
+          {/* Faixa curva colorida do clube na fachada (N4+) */}
+          {level >= 4 && (
+            <path
+              d={curvedWallPath(a0, a1, rxOut + 0.5, ryOut + 0.3, h * 0.56, h * 0.78)}
+              fill={primary}
+              stroke={INK}
+              strokeWidth="1.3"
+            />
+          )}
+          {/* Janelas panorâmicas curvas de vidro na fachada externa (N8+) */}
+          {level >= 8 && (
+            <path
+              d={curvedWallPath(a0 + 3, a1 - 3, rxOut + 0.8, ryOut + 0.5, h * 0.14, h * 0.48)}
+              fill="#7dd3fc"
+              fillOpacity="0.9"
+              stroke="#0284c7"
+              strokeWidth="1.4"
+            />
+          )}
+          {/* Pilares externos curvos (N5+) */}
+          {level >= 5 &&
+            [0.2, 0.5, 0.8].map((frac, idx) => {
+              const ang = a0 + (a1 - a0) * frac;
+              const pBot = ePt(ang, rxOut + 1, ryOut + 0.5, 0);
+              const pTop = ePt(ang, rxOut + 1, ryOut + 0.5, h);
+              return (
+                <line
+                  key={idx}
+                  x1={pBot[0]}
+                  y1={pBot[1]}
+                  x2={pTop[0]}
+                  y2={pTop[1]}
+                  stroke={INK}
+                  strokeWidth="2.4"
+                  strokeOpacity="0.45"
+                />
+              );
+            })}
+        </g>
+      );
+
+      // 4. Túneis arqueados & escadarias radiais (N2+ nos setores traseiros/laterais)
+      const renderVomitoriesAndStairs = () => {
+        if (isFrontArc || level < 2) return null;
+        const angles = level >= 4 ? [a0 + 11, midA, a1 - 11] : [a0 + 13, a1 - 13];
+        return (
+          <g>
+            {angles.map((ang, idx) => {
+              const [vx, vy] = ePt(ang, RX_INNER + (rxOut - RX_INNER) * 0.32, RY_INNER + (ryOut - RY_INNER) * 0.32, h * 0.28);
+              const pStair0 = ePt(ang, RX_INNER + 4, RY_INNER + 2, 3);
+              const pStair1 = ePt(ang, rxOut - 6, ryOut - 3, h);
+              return (
+                <g key={idx}>
+                  {level >= 3 && (
+                    <line
+                      x1={pStair0[0]}
+                      y1={pStair0[1]}
+                      x2={pStair1[0]}
+                      y2={pStair1[1]}
+                      stroke="#fef08a"
+                      strokeWidth="3.2"
+                      strokeOpacity="0.65"
+                      strokeLinecap="round"
+                    />
+                  )}
+                  {/* Arco escuro do túnel de entrada */}
+                  <path
+                    d={`M ${vx - 6} ${vy + 4} L ${vx - 6} ${vy - 3} A 6 5 0 0 1 ${vx + 6} ${vy - 3} L ${vx + 6} ${vy + 4} Z`}
+                    fill="#1e293b"
+                    stroke="#f1f5f9"
+                    strokeWidth="1.2"
+                  />
+                </g>
+              );
+            })}
+          </g>
+        );
+      };
+
+      // 5. Anel de Camarotes VIP em Vidro Curvo (N8+)
+      const renderVipGlassRing = () => {
+        if (level < 8) return null;
+        const vipH = isFrontArc ? 9 : 16;
+        return (
+          <g>
+            <path
+              d={curvedWallPath(a0, a1, rxOut - 4, ryOut - 2, h, h + vipH)}
+              fill="#38bdf8"
+              fillOpacity="0.92"
+              stroke={INK}
+              strokeWidth="1.6"
+            />
+            <path
+              d={annularArcPath(a0, a1, rxOut - 18, ryOut - 10, rxOut - 3, ryOut - 2, h + vipH, h + vipH)}
+              fill="#bae6fd"
+              stroke={INK}
+              strokeWidth="1.4"
+            />
+          </g>
+        );
+      };
+
+      // 6. Cobertura Curva / Teto Aerodinâmico Monumental (N6 → N10)
+      const renderCurvedCanopy = () => {
         if (level < 6) return null;
-
-        const roofZBack = height + (level >= 8 ? (isFront ? 12 : 22) : isFront ? 7 : 13);
-        const roofZFront =
-          level >= 9 ? roofZBack + (isFront ? 5 : 9) : roofZBack - (isFront ? 1 : 3);
+        const baseZ = h + (level >= 8 ? (isFrontArc ? 9 : 16) : 0);
+        const zOuter = baseZ + (level >= 9 ? (isFrontArc ? 7 : 12) : isFrontArc ? 5 : 9);
+        const zInner =
+          level >= 9 ? zOuter + (isFrontArc ? 4 : 8) : zOuter - (isFrontArc ? 2 : 3);
         const coverage =
-          level >= 10 ? 0.88 : level >= 9 ? 0.8 : level >= 8 ? 0.72 : level >= 7 ? 0.62 : 0.48;
+          level >= 10 ? 0.86 : level >= 9 ? 0.78 : level >= 8 ? 0.7 : level >= 7 ? 0.6 : 0.48;
 
-        let rx0 = x0;
-        let rx1 = x1;
-        let ry0 = y0;
-        let ry1 = y1;
-        if (sector === 'north') ry1 = y0 + depth * coverage;
-        if (sector === 'south') ry0 = y1 - depth * coverage;
-        if (sector === 'west') rx1 = x0 + depth * coverage;
-        if (sector === 'east') rx0 = x1 - depth * coverage;
+        const roofInX = rxOut - (rxOut - RX_INNER) * coverage;
+        const roofInY = ryOut - (ryOut - RY_INNER) * coverage;
 
-        const roofPolyPoints: Pt3[] =
-          sector === 'north'
-            ? [
-                [rx0, ry0, roofZBack],
-                [rx1, ry0, roofZBack],
-                [rx1, ry1, roofZFront],
-                [rx0, ry1, roofZFront],
-              ]
-            : sector === 'south'
-              ? [
-                  [rx0, ry0, roofZFront],
-                  [rx1, ry0, roofZFront],
-                  [rx1, ry1, roofZBack],
-                  [rx0, ry1, roofZBack],
-                ]
-              : sector === 'west'
-                ? [
-                    [rx0, ry0, roofZBack],
-                    [rx1, ry0, roofZFront],
-                    [rx1, ry1, roofZFront],
-                    [rx0, ry1, roofZBack],
-                  ]
-                : sector === 'east'
-                  ? [
-                      [rx0, ry0, roofZFront],
-                      [rx1, ry0, roofZBack],
-                      [rx1, ry1, roofZBack],
-                      [rx0, ry1, roofZFront],
-                    ]
-                  : [
-                      [rx0, ry0, roofZBack],
-                      [rx1, ry0, roofZBack],
-                      [rx1, ry1, roofZBack],
-                      [rx0, ry1, roofZBack],
-                    ];
-
-        const roofFill =
+        const canopyFill =
           level >= 10
-            ? '#f8fafc'
+            ? '#ffffff'
             : level >= 8
               ? '#e0f2fe'
               : level >= 7
-                ? '#e2e8f0'
+                ? '#f1f5f9'
                 : '#cbd5e1';
 
         return (
           <g>
-            {/* Pilares/treliças de sustentação da marquise */}
-            {!isFront && (
-              <g stroke={INK} strokeWidth="2.4" strokeLinecap="round">
-                {[-0.75, 0, 0.75].map((t, idx) => {
-                  const px = sector === 'north' ? t * (PX - 18) : x0 + 6;
-                  const py = sector === 'west' ? t * (PY - 14) : y0 + 6;
-                  if (isCorner && idx !== 1) return null;
-                  const [bx, by] = iso(isCorner ? cx : px, isCorner ? cy : py, height);
-                  const [tx, ty] = iso(isCorner ? cx : px, isCorner ? cy : py, roofZBack);
-                  return <line key={idx} x1={bx} y1={by} x2={tx} y2={ty} />;
-                })}
-              </g>
-            )}
+            {/* Pilares curvos de suporte da marquise */}
+            {!isFrontArc &&
+              [a0 + 6, midA, a1 - 6].map((ang, idx) => {
+                const pb = ePt(ang, rxOut - 3, ryOut - 2, baseZ);
+                const pt = ePt(ang, rxOut - 3, ryOut - 2, zOuter);
+                return (
+                  <line
+                    key={idx}
+                    x1={pb[0]}
+                    y1={pb[1]}
+                    x2={pt[0]}
+                    y2={pt[1]}
+                    stroke={INK}
+                    strokeWidth="2.6"
+                    strokeLinecap="round"
+                  />
+                );
+              })}
 
-            {/* Placa principal da cobertura */}
-            <polygon
-              points={pts(roofPolyPoints)}
-              fill={roofFill}
-              fillOpacity={isFront ? 0.86 : 0.96}
+            {/* Casca curva da cobertura */}
+            <path
+              d={annularArcPath(a0, a1, roofInX, roofInY, rxOut + 4, ryOut + 2, zInner, zOuter)}
+              fill={canopyFill}
+              fillOpacity={isFrontArc ? 0.86 : 0.96}
               stroke={INK}
               strokeWidth="2"
               strokeLinejoin="round"
             />
 
-            {/* Claraboias / nervuras arquitetônicas de mega-arena (N9–N10) */}
-            {level >= 9 && !isCorner && (
-              <g>
-                {[-0.6, -0.2, 0.2, 0.6].map((t, idx) => {
-                  if (sector === 'north' || sector === 'south') {
-                    const lx = t * PX;
-                    return (
-                      <polyline
-                        key={idx}
-                        points={pts([
-                          [lx, ry0, roofZBack + 0.5],
-                          [lx, ry1, roofZFront + 0.5],
-                        ])}
-                        fill="none"
-                        stroke={level >= 10 ? primary : '#64748b'}
-                        strokeWidth={level >= 10 ? '2.4' : '1.5'}
-                      />
-                    );
-                  }
-                  const ly = t * PY;
-                  return (
-                    <polyline
-                      key={idx}
-                      points={pts([
-                        [rx0, ly, sector === 'west' ? roofZBack + 0.5 : roofZFront + 0.5],
-                        [rx1, ly, sector === 'west' ? roofZFront + 0.5 : roofZBack + 0.5],
-                      ])}
-                      fill="none"
-                      stroke={level >= 10 ? primary : '#64748b'}
-                      strokeWidth={level >= 10 ? '2.4' : '1.5'}
-                    />
-                  );
-                })}
-              </g>
+            {/* Claraboia curva azul translúcida (N9–N10) */}
+            {level >= 9 && (
+              <path
+                d={annularArcPath(
+                  a0 + 4,
+                  a1 - 4,
+                  roofInX + 10,
+                  roofInY + 5,
+                  rxOut - 10,
+                  ryOut - 5,
+                  zInner + 1,
+                  zOuter + 1,
+                )}
+                fill="#7dd3fc"
+                fillOpacity={level >= 10 ? 0.52 : 0.34}
+                stroke="#0284c7"
+                strokeWidth="1.3"
+              />
             )}
 
-            {/* Faixa colorida / Coroa LED luminosa no topo (N8–N10) */}
-            <polygon
-              points={pts(roofPolyPoints)}
+            {/* Nervuras estruturais radiais do teto (N7+) */}
+            {level >= 7 &&
+              [0.25, 0.5, 0.75].map((frac, idx) => {
+                const ang = a0 + (a1 - a0) * frac;
+                const p0 = ePt(ang, roofInX, roofInY, zInner + 0.5);
+                const p1 = ePt(ang, rxOut + 3, ryOut + 2, zOuter + 0.5);
+                return (
+                  <line
+                    key={idx}
+                    x1={p0[0]}
+                    y1={p0[1]}
+                    x2={p1[0]}
+                    y2={p1[1]}
+                    stroke={level >= 10 ? primary : '#64748b'}
+                    strokeWidth={level >= 10 ? '2.4' : '1.5'}
+                  />
+                );
+              })}
+
+            {/* Borda LED luminosa na cor do clube/ouro (N8+) */}
+            <path
+              d={annularArcPath(a0, a1, roofInX, roofInY, rxOut + 4, ryOut + 2, zInner, zOuter)}
               fill="none"
               stroke={level >= 10 ? accent : level >= 8 ? '#38bdf8' : primary}
               strokeWidth={level >= 10 ? '3.4' : '2.2'}
               strokeLinejoin="round"
             />
-
-            {/* Claraboia translúcida central exclusiva do Nível 10! */}
-            {level >= 10 && !isCorner && (
-              <polygon
-                points={pts([
-                  [rx0 + 18, ry0 + 10, roofZBack + 1.5],
-                  [rx1 - 18, ry0 + 10, roofZBack + 1.5],
-                  [rx1 - 18, ry1 - 10, roofZFront + 1.5],
-                  [rx0 + 18, ry1 - 10, roofZFront + 1.5],
-                ])}
-                fill="#7dd3fc"
-                fillOpacity="0.45"
-                stroke="#0284c7"
-                strokeWidth="1.2"
-              />
-            )}
           </g>
         );
       };
 
-      // Torres Arquitetônicas / Refletores / Torres Espirais Douradas nos Cantos (N7–N10)
-      const renderCornerMonument = () => {
-        if (!isCorner || level < 7) return null;
-        const [tx, ty] = iso(cx, cy, height + (level >= 9 ? 20 : 12));
+      // 7. Torres Espirais Douradas & Refletores Curvos nos 4 setores diagonais (N7–N10)
+      const renderCornerTower = () => {
+        if (!isCornerArc || level < 7) return null;
+        const [tx, ty] = ePt(midA, rxOut + 6, ryOut + 3, 0);
+        const towerTopY = ty - h - (level >= 9 ? 18 : 10);
 
         return (
-          <g transform={`translate(${tx}, ${ty})`}>
-            {/* Torre Espiral Dourada (estilo imagem 1 do Bola Social Soccer!) no N9–N10 */}
+          <g>
+            {/* Torre cilíndrica espiral dourada (inspirada na Imagem 1 do Bola Social Soccer!) no N9–N10 */}
             {level >= 9 && (
-              <g transform="translate(0, 26)">
+              <g>
                 <rect
-                  x="-11"
-                  y="-46"
-                  width="22"
-                  height="46"
-                  rx="6"
+                  x={tx - 14}
+                  y={towerTopY}
+                  width="28"
+                  height={ty - towerTopY}
+                  rx="11"
                   fill="#facc15"
                   stroke={INK}
-                  strokeWidth="2"
+                  strokeWidth="2.2"
                 />
-                {[-38, -30, -22, -14, -6].map((ry) => (
-                  <line
-                    key={ry}
-                    x1="-10"
-                    y1={ry}
-                    x2="10"
-                    y2={ry + 3}
-                    stroke="#a16207"
-                    strokeWidth="2.2"
-                  />
-                ))}
+                {Array.from({ length: 6 }).map((_, idx) => {
+                  const ly = towerTopY + 12 + idx * ((ty - towerTopY - 18) / 6);
+                  return (
+                    <path
+                      key={idx}
+                      d={`M ${tx - 13} ${ly} Q ${tx} ${ly + 5} ${tx + 13} ${ly}`}
+                      fill="none"
+                      stroke="#a16207"
+                      strokeWidth="2.2"
+                    />
+                  );
+                })}
                 <ellipse
-                  cx="0"
-                  cy="-46"
-                  rx="11"
-                  ry="4.5"
+                  cx={tx}
+                  cy={towerTopY + 3}
+                  rx="14"
+                  ry="5.5"
                   fill="#fef08a"
                   stroke={INK}
-                  strokeWidth="1.6"
+                  strokeWidth="1.8"
                 />
               </g>
             )}
 
-            {/* Mastro de refletor de arena (N7+) */}
-            <rect
-              x="-3.5"
-              y={level >= 9 ? '-52' : '-34'}
-              width="7"
-              height={level >= 9 ? '30' : '34'}
-              rx="2"
-              fill="#e2e8f0"
-              stroke={INK}
-              strokeWidth="1.6"
-            />
-            <rect
-              x="-13"
-              y={level >= 9 ? '-62' : '-42'}
-              width="26"
-              height="11"
-              rx="3"
-              fill="#fef08a"
-              stroke={INK}
-              strokeWidth="1.8"
-            />
-            {/* Pontos de LED no refletor */}
-            {[-7, 0, 7].map((lx) => (
-              <circle
-                key={lx}
-                cx={lx}
-                cy={level >= 9 ? -56.5 : -36.5}
-                r="2"
-                fill="#ffffff"
+            {/* Mastro curvo de refletor de estádio (N7+) */}
+            <g transform={`translate(${tx}, ${towerTopY})`}>
+              <path
+                d="M 0 0 Q 2 -18 0 -30"
+                fill="none"
+                stroke={INK}
+                strokeWidth="4.6"
+                strokeLinecap="round"
               />
-            ))}
-            {/* Halo luminoso & facho suave no N10 */}
-            {level >= 10 && (
-              <polygon
-                points="-14,-62 14,-62 28,-102 -28,-102"
+              <path
+                d="M 0 0 Q 2 -18 0 -30"
+                fill="none"
+                stroke="#f1f5f9"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <rect
+                x="-15"
+                y="-40"
+                width="30"
+                height="12"
+                rx="5"
                 fill="#fef08a"
-                fillOpacity="0.22"
+                stroke={INK}
+                strokeWidth="2"
               />
-            )}
+              {[-8, 0, 8].map((lx) => (
+                <circle key={lx} cx={lx} cy="-34" r="2.2" fill="#ffffff" />
+              ))}
+              {level >= 10 && (
+                <polygon
+                  points="-15,-40 15,-40 34,-86 -34,-86"
+                  fill="#fef08a"
+                  fillOpacity="0.22"
+                />
+              )}
+            </g>
+          </g>
+        );
+      };
+
+      // 8. Bandeirinhas curvas tremulando no topo (N4–N5)
+      const renderFlags = () => {
+        if (level < 4 || level > 5 || isFrontArc) return null;
+        return (
+          <g>
+            {[a0 + 10, midA, a1 - 10].map((ang, idx) => {
+              const [fx, fy] = ePt(ang, rxOut - 3, ryOut - 2, h);
+              return (
+                <g key={idx} transform={`translate(${fx}, ${fy})`}>
+                  <line x1="0" y1="0" x2="0" y2="-18" stroke={INK} strokeWidth="2" />
+                  <path
+                    d="M 0 -18 Q 8 -16 16 -13 Q 8 -9 0 -8 Z"
+                    fill={idx % 2 === 0 ? primary : accent}
+                    stroke={INK}
+                    strokeWidth="1.2"
+                  />
+                </g>
+              );
+            })}
           </g>
         );
       };
 
       return (
         <g>
-          {/* Sombra cartoon projetada no chão */}
-          <polygon
-            points={pts([
-              [x0 - 6, y0 + 8, 0],
-              [x1 + 10, y0 + 8, 0],
-              [x1 + 10, y1 + 12, 0],
-              [x0 - 6, y1 + 12, 0],
-            ])}
-            fill="rgba(15,23,42,0.24)"
-          />
-
-          {/* Base sólida externa */}
-          <IsoBox
-            x0={x0}
-            x1={x1}
-            y0={y0}
-            y1={y1}
-            z0={0}
-            z1={Math.max(8, height * 0.34)}
-            topColor={seatDarkColor}
-            leftColor={facadeLight}
-            rightColor={facadeShade}
-            strokeWidth={1.6}
-          />
-
-          {/* Arquibancadas em degraus */}
-          {steps}
-
-          {/* Escadarias pintadas e túneis de acesso (N2+ nas retas traseiras) */}
-          {!isCorner && !isFront && level >= 2 && (
-            <g>
-              {[-0.52, 0, 0.52].map((offset, idx) => {
-                if (level < 4 && idx === 1) return null;
-                const tx = sector === 'north' ? offset * PX : x1 - 12;
-                const ty = sector === 'west' ? offset * PY : y1 - 12;
-                const tz = height * 0.24;
-                return (
-                  <g key={idx}>
-                    {/* Túnel escuro */}
-                    <polygon
-                      points={pts([
-                        [tx - 9, ty, tz],
-                        [tx + 9, ty, tz],
-                        [tx + 9, ty, tz + 12],
-                        [tx - 9, ty, tz + 12],
-                      ])}
-                      fill="#0f172a"
-                      stroke="#e2e8f0"
-                      strokeWidth="1.2"
-                    />
-                    {/* Escada amarela/branca subindo a arquibancada (N3+) */}
-                    {level >= 3 && sector === 'north' && (
-                      <polygon
-                        points={pts([
-                          [tx - 3, y1 - 4, 4],
-                          [tx + 3, y1 - 4, 4],
-                          [tx + 3, y0 + 6, height],
-                          [tx - 3, y0 + 6, height],
-                        ])}
-                        fill="#fef08a"
-                        fillOpacity="0.65"
-                      />
-                    )}
-                  </g>
-                );
-              })}
-            </g>
+          {isFrontArc ? (
+            <>
+              {sideCap(a0, facadeDark)}
+              {sideCap(a1, facadeDark)}
+              {tiers}
+              {renderExteriorShell()}
+              {renderVipGlassRing()}
+              {renderCurvedCanopy()}
+              {renderCornerTower()}
+            </>
+          ) : (
+            <>
+              {renderExteriorShell()}
+              {sideCap(a0, seatShade)}
+              {sideCap(a1, seatShade)}
+              {tiers}
+              {renderVomitoriesAndStairs()}
+              {renderFlags()}
+              {renderVipGlassRing()}
+              {renderCurvedCanopy()}
+              {renderCornerTower()}
+            </>
           )}
-
-          {/* Fachada frontal expressiva (faixa do clube + janelas VIP + pilares) */}
-          {isFront && level >= 4 && (
-            <g>
-              {/* Faixa vibrante do clube na fachada */}
-              <polygon
-                points={
-                  sector === 'south'
-                    ? pts([
-                        [x0 + 4, y1 + 0.6, height * 0.52],
-                        [x1 - 4, y1 + 0.6, height * 0.52],
-                        [x1 - 4, y1 + 0.6, height * 0.72],
-                        [x0 + 4, y1 + 0.6, height * 0.72],
-                      ])
-                    : pts([
-                        [x1 + 0.6, y0 + 4, height * 0.52],
-                        [x1 + 0.6, y1 - 4, height * 0.52],
-                        [x1 + 0.6, y1 - 4, height * 0.72],
-                        [x1 + 0.6, y0 + 4, height * 0.72],
-                      ])
-                }
-                fill={primary}
-                stroke={INK}
-                strokeWidth="1.2"
-              />
-              {/* Painéis de vidro panorâmico na fachada externa (N8+) */}
-              {level >= 8 && (
-                <polygon
-                  points={
-                    sector === 'south'
-                      ? pts([
-                          [x0 + 14, y1 + 0.8, height * 0.14],
-                          [x1 - 14, y1 + 0.8, height * 0.14],
-                          [x1 - 14, y1 + 0.8, height * 0.44],
-                          [x0 + 14, y1 + 0.8, height * 0.44],
-                        ])
-                      : pts([
-                          [x1 + 0.8, y0 + 14, height * 0.14],
-                          [x1 + 0.8, y1 - 14, height * 0.14],
-                          [x1 + 0.8, y1 - 14, height * 0.44],
-                          [x1 + 0.8, y0 + 14, height * 0.44],
-                        ])
-                  }
-                  fill="#7dd3fc"
-                  fillOpacity="0.88"
-                  stroke="#0284c7"
-                  strokeWidth="1.4"
-                />
-              )}
-            </g>
-          )}
-
-          {/* Bandeirinhas do clube no topo (N4–N5) */}
-          {level >= 4 && level <= 5 && !isCorner && !isFront && (
-            <g>
-              {[-0.65, 0, 0.65].map((t, idx) => {
-                const fx = sector === 'north' ? t * PX : x0 + 6;
-                const fy = sector === 'west' ? t * PY : y0 + 6;
-                const [bx, by] = iso(fx, fy, height);
-                return (
-                  <g key={idx} transform={`translate(${bx}, ${by})`}>
-                    <line x1="0" y1="0" x2="0" y2="-16" stroke={INK} strokeWidth="1.8" />
-                    <polygon
-                      points="0,-16 14,-12 0,-7"
-                      fill={idx % 2 === 0 ? primary : accent}
-                      stroke={INK}
-                      strokeWidth="1"
-                    />
-                  </g>
-                );
-              })}
-            </g>
-          )}
-
-          {/* Anel de Camarotes VIP em Vidro (N8+) */}
-          {level >= 8 && (
-            <IsoBox
-              x0={sector === 'west' ? x0 : x0 + 3}
-              x1={sector === 'east' ? x1 : x1 - 3}
-              y0={sector === 'north' ? y0 : y0 + 3}
-              y1={sector === 'south' ? y1 : y1 - 3}
-              z0={height}
-              z1={height + (isFront ? 8 : 15)}
-              topColor="#7dd3fc"
-              leftColor="#38bdf8"
-              rightColor="#0284c7"
-              stroke={INK}
-              strokeWidth={1.5}
-            />
-          )}
-
-          {/* Cobertura / Teto Monumental (N6–N10) */}
-          {renderRoofCanopy()}
-
-          {/* Torres Espirais Douradas & Refletores nos Cantos (N7–N10) */}
-          {renderCornerMonument()}
         </g>
       );
     };
@@ -924,48 +712,44 @@ export function IsometricComplexMap({
       <g
         key={sector}
         onClick={() => onSelect({ kind: 'stand', sector })}
-        onMouseEnter={() => setStandHover(sector, [cx, cy, height + roofExtra + 12])}
+        onMouseEnter={() => setStandHover(sector, pinX, pinY)}
         onMouseLeave={() => setHovered(null)}
         className="cursor-pointer"
         style={{
           filter: active ? 'drop-shadow(0 0 10px rgba(251,191,36,0.95))' : undefined,
         }}
       >
-        {renderStandBody()}
+        {renderBody()}
 
-        {active && (
-          <polygon
-            points={pts([
-              [x0, y0, height + 1],
-              [x1, y0, height + 1],
-              [x1, y1, height + 1],
-              [x0, y1, height + 1],
-            ])}
+        {/* Contorno dourado de seleção */}
+        {active && level > 0 && (
+          <path
+            d={annularArcPath(a0, a1, RX_INNER, RY_INNER, rxOut, ryOut, 0, h)}
             fill="#fbbf24"
-            fillOpacity="0.16"
+            fillOpacity="0.14"
             stroke="#fbbf24"
-            strokeWidth="2.8"
+            strokeWidth="3"
           />
         )}
 
-        {/* Pin cartoon de nível */}
-        <g transform={`translate(${pinPos[0]}, ${pinPos[1]})`}>
+        {/* Pin compacto de nível */}
+        <g transform={`translate(${pinX}, ${pinY})`}>
           <rect
-            x="-17"
+            x="-18"
             y="-10"
-            width="34"
-            height="19"
-            rx="9.5"
-            fill={active ? '#fbbf24' : level === 0 ? 'rgba(15,23,42,0.75)' : '#0f172a'}
-            stroke={active ? '#ffffff' : level >= 8 ? '#38bdf8' : level === 0 ? '#cbd5e1' : '#34d399'}
-            strokeWidth="1.8"
+            width="36"
+            height="20"
+            rx="10"
+            fill={active ? '#fbbf24' : level === 0 ? 'rgba(30,41,59,0.78)' : '#1e293b'}
+            stroke={active ? '#ffffff' : level >= 8 ? '#38bdf8' : level === 0 ? '#e2e8f0' : '#4ade80'}
+            strokeWidth="2"
           />
           <text
             x="0"
-            y="3"
+            y="3.5"
             textAnchor="middle"
             fill={active ? '#0f172a' : '#ffffff'}
-            fontSize="10"
+            fontSize="10.5"
             fontWeight="900"
           >
             {level === 0 ? '+' : `N${level}`}
@@ -976,39 +760,40 @@ export function IsometricComplexMap({
   };
 
   /**
-   * Gramado isométrico evolutivo (N1–N10)
+   * GRAMADO EVOLUTIVO NO CENTRO DO ESTÁDIO OVAL (N1 → N10)
+   * Mantém a progressão adorada: Terrão → Padrão → Listrado → Xadrez → Ondulado FIFA!
    */
   const renderPitch = () => {
     const pitchLevel = club.complex.pitchAndLighting;
     const active = isSelectedFacility('pitchAndLighting');
-    const pw = 128;
-    const ph = 78;
 
     const baseGrass =
       pitchLevel <= 2
-        ? '#65a30d'
+        ? '#74a82a'
         : pitchLevel <= 4
-          ? '#4d9b25'
+          ? '#4ea828'
           : pitchLevel <= 6
-            ? '#3b9c2b'
-            : '#22a03c';
+            ? '#3da32b'
+            : '#28a73a';
+
+    // Campo em leve perspectiva trapezoidal dentro da bacia oval
+    const topW = 114;
+    const botW = 134;
+    const topY = SCY - 52;
+    const botY = SCY + 54;
+
+    const fieldPoly = `${SCX - topW},${topY} ${SCX + topW},${topY} ${SCX + botW},${botY} ${SCX - botW},${botY}`;
 
     const renderTurfPattern = () => {
       if (pitchLevel <= 2) {
+        // Terrão / manchas de barro características
         return (
-          <g opacity="0.68">
-            {[
-              [-95, 0, 23],
-              [95, 0, 23],
-              [0, 0, 19],
-              [-38, 34, 15],
-              [44, -32, 16],
-            ].map(([dx, dy, r], idx) => {
-              const [sx, sy] = iso(dx, dy, 0.5);
-              return (
-                <ellipse key={idx} cx={sx} cy={sy} rx={r} ry={r * 0.5} fill="#a16207" />
-              );
-            })}
+          <g opacity="0.65">
+            <ellipse cx={SCX - 88} cy={SCY + 2} rx="24" ry="13" fill="#b07d3c" />
+            <ellipse cx={SCX + 88} cy={SCY + 2} rx="24" ry="13" fill="#b07d3c" />
+            <ellipse cx={SCX} cy={SCY + 2} rx="20" ry="10" fill="#a67234" />
+            <ellipse cx={SCX - 34} cy={SCY + 28} rx="15" ry="7" fill="#b07d3c" />
+            <ellipse cx={SCX + 42} cy={SCY - 24} rx="14" ry="7" fill="#a67234" />
           </g>
         );
       }
@@ -1016,388 +801,351 @@ export function IsometricComplexMap({
       if (pitchLevel <= 4) return null;
 
       if (pitchLevel <= 6) {
+        // Listras verticais aparadas
         const stripes = [];
         const cols = 8;
-        const step = (pw * 2) / cols;
         for (let i = 0; i < cols; i += 2) {
-          const sx0 = -pw + i * step;
-          const sx1 = sx0 + step;
+          const f0 = i / cols;
+          const f1 = (i + 1) / cols;
+          const xt0 = SCX - topW + f0 * topW * 2;
+          const xt1 = SCX - topW + f1 * topW * 2;
+          const xb0 = SCX - botW + f0 * botW * 2;
+          const xb1 = SCX - botW + f1 * botW * 2;
           stripes.push(
             <polygon
               key={i}
-              points={pts([
-                [sx0, -ph, 0.2],
-                [sx1, -ph, 0.2],
-                [sx1, ph, 0.2],
-                [sx0, ph, 0.2],
-              ])}
-              fill="#4ade80"
-              fillOpacity="0.24"
+              points={`${xt0},${topY} ${xt1},${topY} ${xb1},${botY} ${xb0},${botY}`}
+              fill="#6ee7b7"
+              fillOpacity="0.22"
             />,
           );
         }
         return <g>{stripes}</g>;
       }
 
-      // N7-N8: Xadrez clássico | N9-N10: Xadrez/Ondulado FIFA vibrante com brilho
-      const tiles = [];
-      const cols = pitchLevel >= 9 ? 12 : 10;
-      const rows = 6;
-      const dx = (pw * 2) / cols;
-      const dy = (ph * 2) / rows;
-      for (let c = 0; c < cols; c++) {
+      if (pitchLevel <= 8) {
+        // Xadrez profissional
+        const tiles = [];
+        const cols = 10;
+        const rows = 5;
         for (let r = 0; r < rows; r++) {
-          const activeTile =
-            pitchLevel >= 9 ? (c + (r % 2 === 0 ? 0 : 1)) % 2 === 0 : (c + r) % 2 === 0;
-          if (activeTile) {
-            const tx0 = -pw + c * dx;
-            const tx1 = tx0 + dx;
-            const ty0 = -ph + r * dy;
-            const ty1 = ty0 + dy;
-            tiles.push(
-              <polygon
-                key={`${c}-${r}`}
-                points={pts([
-                  [tx0, ty0, 0.2],
-                  [tx1, ty0, 0.2],
-                  [tx1, ty1, 0.2],
-                  [tx0, ty1, 0.2],
-                ])}
-                fill={pitchLevel >= 9 ? '#86efac' : '#4ade80'}
-                fillOpacity={pitchLevel >= 9 ? 0.3 : 0.22}
-              />,
-            );
+          const ry0 = r / rows;
+          const ry1 = (r + 1) / rows;
+          const y0 = topY + ry0 * (botY - topY);
+          const y1 = topY + ry1 * (botY - topY);
+          const w0 = topW + ry0 * (botW - topW);
+          const w1 = topW + ry1 * (botW - topW);
+          for (let c = 0; c < cols; c++) {
+            if ((c + r) % 2 === 0) {
+              const cf0 = c / cols;
+              const cf1 = (c + 1) / cols;
+              tiles.push(
+                <polygon
+                  key={`${c}-${r}`}
+                  points={`${SCX - w0 + cf0 * w0 * 2},${y0} ${SCX - w0 + cf1 * w0 * 2},${y0} ${SCX - w1 + cf1 * w1 * 2},${y1} ${SCX - w1 + cf0 * w1 * 2},${y1}`}
+                  fill="#86efac"
+                  fillOpacity="0.24"
+                />,
+              );
+            }
           }
         }
+        return <g>{tiles}</g>;
       }
-      return <g>{tiles}</g>;
-    };
 
-    const [centerX, centerY] = iso(0, 0, 0.5);
+      // N9–N10: Padrão Ondulado FIFA (homenagem direta à Imagem 1 do Bola Social Soccer!)
+      return (
+        <g clipPath="url(#pitchClip)">
+          {Array.from({ length: 9 }).map((_, idx) => {
+            const x = SCX - 135 + idx * 32;
+            return (
+              <path
+                key={idx}
+                d={`M ${x} ${topY - 8} Q ${x + 12} ${topY + 18} ${x} ${SCY} T ${x} ${botY + 8}`}
+                fill="none"
+                stroke="#86efac"
+                strokeWidth="12"
+                strokeOpacity="0.28"
+              />
+            );
+          })}
+        </g>
+      );
+    };
 
     return (
       <g
         onClick={() => onSelect({ kind: 'facility', key: 'pitchAndLighting' })}
-        onMouseEnter={() => setFacilityHover('pitchAndLighting', [0, 0, 12])}
+        onMouseEnter={() => setFacilityHover('pitchAndLighting', SCX, SCY - 12)}
         onMouseLeave={() => setHovered(null)}
         className="cursor-pointer"
       >
-        <polygon
-          points={pts([
-            [-PX, -PY, 0],
-            [PX, -PY, 0],
-            [PX, PY, 0],
-            [-PX, PY, 0],
-          ])}
-          fill={pitchLevel <= 2 ? '#84a946' : '#358c28'}
+        <defs>
+          <clipPath id="pitchClip">
+            <polygon points={fieldPoly} />
+          </clipPath>
+        </defs>
+
+        {/* Bacia oval gramada completa */}
+        <ellipse
+          cx={SCX}
+          cy={SCY}
+          rx={RX_INNER + 2}
+          ry={RY_INNER + 1}
+          fill={pitchLevel <= 2 ? '#8fb34c' : '#3d9929'}
+          stroke={active ? '#fbbf24' : INK}
+          strokeWidth={active ? '3.5' : '1.8'}
         />
 
-        <polygon
-          points={pts([
-            [-pw, -ph, 0.1],
-            [pw, -ph, 0.1],
-            [pw, ph, 0.1],
-            [-pw, ph, 0.1],
-          ])}
-          fill={baseGrass}
-          stroke={active ? '#fbbf24' : 'none'}
-          strokeWidth={active ? '3.5' : '0'}
-        />
-
+        {/* Campo de jogo principal */}
+        <polygon points={fieldPoly} fill={baseGrass} />
         {renderTurfPattern()}
 
-        {/* Linhas do campo */}
+        {/* Linhas brancas nítidas */}
         <g
           fill="none"
           stroke={pitchLevel <= 2 ? 'rgba(255,255,255,0.68)' : 'rgba(255,255,255,0.95)'}
-          strokeWidth="1.8"
+          strokeWidth="2"
+          strokeLinejoin="round"
         >
+          <polygon points={fieldPoly} />
+          <line x1={SCX} y1={topY} x2={SCX} y2={botY} />
+          <ellipse cx={SCX} cy={SCY + 1} rx="24" ry="14" />
+          {/* Grande área esquerda */}
           <polygon
-            points={pts([
-              [-pw, -ph, 0.3],
-              [pw, -ph, 0.3],
-              [pw, ph, 0.3],
-              [-pw, ph, 0.3],
-            ])}
+            points={`${SCX - 119},${SCY - 26} ${SCX - 82},${SCY - 26} ${SCX - 84},${SCY + 28} ${SCX - 129},${SCY + 28}`}
           />
-          <polyline
-            points={pts([
-              [0, -ph, 0.3],
-              [0, ph, 0.3],
-            ])}
+          {/* Pequena área esquerda */}
+          <polygon
+            points={`${SCX - 121},${SCY - 12} ${SCX - 106},${SCY - 12} ${SCX - 108},${SCY + 14} ${SCX - 126},${SCY + 14}`}
           />
-          <polyline
-            points={pts([
-              [-pw, -40, 0.3],
-              [-pw + 38, -40, 0.3],
-              [-pw + 38, 40, 0.3],
-              [-pw, 40, 0.3],
-            ])}
+          {/* Grande área direita */}
+          <polygon
+            points={`${SCX + 119},${SCY - 26} ${SCX + 82},${SCY - 26} ${SCX + 84},${SCY + 28} ${SCX + 129},${SCY + 28}`}
           />
-          <polyline
-            points={pts([
-              [-pw, -18, 0.3],
-              [-pw + 14, -18, 0.3],
-              [-pw + 14, 18, 0.3],
-              [-pw, 18, 0.3],
-            ])}
-          />
-          <polyline
-            points={pts([
-              [pw, -40, 0.3],
-              [pw - 38, -40, 0.3],
-              [pw - 38, 40, 0.3],
-              [pw, 40, 0.3],
-            ])}
-          />
-          <polyline
-            points={pts([
-              [pw, -18, 0.3],
-              [pw - 14, -18, 0.3],
-              [pw - 14, 18, 0.3],
-              [pw, 18, 0.3],
-            ])}
+          {/* Pequena área direita */}
+          <polygon
+            points={`${SCX + 121},${SCY - 12} ${SCX + 106},${SCY - 12} ${SCX + 108},${SCY + 14} ${SCX + 126},${SCY + 14}`}
           />
         </g>
+        <circle cx={SCX} cy={SCY + 1} r="2.6" fill="#ffffff" />
 
-        <ellipse
-          cx={centerX}
-          cy={centerY}
-          rx="27"
-          ry="14.5"
-          fill="none"
-          stroke={pitchLevel <= 2 ? 'rgba(255,255,255,0.68)' : 'rgba(255,255,255,0.95)'}
-          strokeWidth="1.8"
-        />
-        <circle cx={centerX} cy={centerY} r="2.5" fill="#ffffff" />
+        {/* Traves 3D com redes */}
+        {[
+          { gx: SCX - 124, back: SCX - 134 },
+          { gx: SCX + 124, back: SCX + 134 },
+        ].map((g, idx) => (
+          <g key={idx}>
+            <polygon
+              points={`${g.gx},${SCY - 10} ${g.back},${SCY - 10} ${g.back},${SCY + 11} ${g.gx},${SCY + 11}`}
+              fill="rgba(255,255,255,0.28)"
+            />
+            <polyline
+              points={`${g.gx},${SCY - 10} ${g.gx},${SCY - 22} ${g.gx},${SCY - 1} ${g.gx},${SCY + 11}`}
+              fill="none"
+              stroke="#ffffff"
+              strokeWidth="2.4"
+            />
+            <polyline
+              points={`${g.gx},${SCY - 22} ${g.back},${SCY - 19} ${g.back},${SCY + 2} ${g.gx},${SCY - 1}`}
+              fill="none"
+              stroke="rgba(255,255,255,0.75)"
+              strokeWidth="1.4"
+            />
+          </g>
+        ))}
 
-        {/* Traves 3D */}
-        {[-1, 1].map((dir) => {
-          const gx = dir * pw;
-          const backX = dir * (pw + 8);
-          return (
-            <g key={dir}>
-              <polygon
-                points={pts([
-                  [gx, -11, 0],
-                  [backX, -11, 0],
-                  [backX, 11, 0],
-                  [gx, 11, 0],
-                ])}
-                fill="rgba(255,255,255,0.28)"
-              />
-              <polyline
-                points={pts([
-                  [gx, -11, 0],
-                  [gx, -11, 13],
-                  [gx, 11, 13],
-                  [gx, 11, 0],
-                ])}
-                fill="none"
-                stroke="#ffffff"
-                strokeWidth="2.4"
-                strokeLinejoin="round"
-              />
-              <polyline
-                points={pts([
-                  [gx, -11, 13],
-                  [backX, -11, 10],
-                  [backX, 11, 10],
-                  [gx, 11, 13],
-                ])}
-                fill="none"
-                stroke="rgba(255,255,255,0.72)"
-                strokeWidth="1.3"
-              />
-            </g>
-          );
-        })}
-
-        {/* Refletores de campo (N5+) */}
+        {/* Refletores leves de campo quando Gramado >= N5 */}
         {pitchLevel >= 5 &&
           [
-            [-PX + 8, -PY + 8],
-            [PX - 8, -PY + 8],
-          ].map(([fx, fy], idx) => {
-            const [sx, sy] = iso(fx, fy, 0);
-            return (
-              <g key={idx} transform={`translate(${sx}, ${sy})`}>
-                <line x1="0" y1="0" x2="0" y2="-32" stroke={INK} strokeWidth="3.2" />
-                <line x1="0" y1="0" x2="0" y2="-32" stroke="#e2e8f0" strokeWidth="1.6" />
-                <rect
-                  x="-8"
-                  y="-37"
-                  width="16"
-                  height="6"
-                  rx="2"
-                  fill="#fef08a"
-                  stroke={INK}
-                  strokeWidth="1.4"
-                />
-                {pitchLevel >= 8 && (
-                  <ellipse cx="0" cy="-34" rx="16" ry="7" fill="#fef08a" fillOpacity="0.34" />
-                )}
-              </g>
-            );
-          })}
+            [SCX - 142, SCY - 58],
+            [SCX + 142, SCY - 58],
+          ].map(([fx, fy], idx) => (
+            <g key={idx} transform={`translate(${fx}, ${fy})`}>
+              <line x1="0" y1="0" x2="0" y2="-28" stroke={INK} strokeWidth="3.2" />
+              <line x1="0" y1="0" x2="0" y2="-28" stroke="#e2e8f0" strokeWidth="1.6" />
+              <rect
+                x="-9"
+                y="-34"
+                width="18"
+                height="7"
+                rx="3"
+                fill="#fef08a"
+                stroke={INK}
+                strokeWidth="1.5"
+              />
+              {pitchLevel >= 8 && (
+                <ellipse cx="0" cy="-30" rx="18" ry="8" fill="#fef08a" fillOpacity="0.32" />
+              )}
+            </g>
+          ))}
       </g>
     );
   };
 
   /**
-   * CENTRO DE TREINAMENTO (CT) — Lateral esquerda ampla (livre mesmo no Estádio N10!)
+   * CENTRO DE TREINAMENTO (CT) — Encaixado perfeitamente nos lotes cercados de branco
+   * no canto SUPERIOR ESQUERDO do background.jpeg!
    */
   const renderTrainingCenter = () => {
     const level = club.complex.trainingCenter;
     const active = isSelectedFacility('trainingCenter');
-    const x0 = -455;
-    const x1 = -330;
-    const y0 = 10;
-    const y1 = 105;
-    const cx = (x0 + x1) / 2;
-    const cy = (y0 + y1) / 2;
-    const [px, py] = iso(cx, cy, 46 + level * 2);
+    // Centro do lote cercado esquerdo (x=165..455, y=250..415)
+    const cx = 315;
+    const cy = 330;
 
     return (
       <g
         onClick={() => onSelect({ kind: 'facility', key: 'trainingCenter' })}
-        onMouseEnter={() => setFacilityHover('trainingCenter', [cx, cy, 36])}
+        onMouseEnter={() => setFacilityHover('trainingCenter', cx, cy - 35)}
         onMouseLeave={() => setHovered(null)}
         className="cursor-pointer"
         style={{
           filter: active ? 'drop-shadow(0 0 10px rgba(251,191,36,0.95))' : undefined,
         }}
       >
-        {/* Sombra e pátio */}
-        <polygon
-          points={pts([
-            [x0 - 8, y0 - 8, 0],
-            [x1 + 8, y0 - 8, 0],
-            [x1 + 8, y1 + 8, 0],
-            [x0 - 8, y1 + 8, 0],
-          ])}
-          fill="#d6c39f"
-          stroke={INK}
-          strokeWidth="1.6"
-        />
+        {/* Campo de treino principal alinhado paralelamente à cerca branca do background */}
+        <g transform={`translate(${cx}, ${cy})`}>
+          <polygon
+            points="-118,-10 10,-66 116,-8 -12,50"
+            fill={level <= 2 ? '#c7aa74' : level <= 5 ? '#55b032' : '#2fb844'}
+            stroke={active ? '#fbbf24' : '#ffffff'}
+            strokeWidth={active ? '3.5' : '2'}
+            strokeLinejoin="round"
+          />
+          {/* Linhas brancas do campinho */}
+          <polygon
+            points="-100,-9 8,-55 98,-7 -10,40"
+            fill="none"
+            stroke="rgba(255,255,255,0.9)"
+            strokeWidth="1.8"
+          />
+          <line x1="-54" y1="16" x2="52" y2="-32" stroke="rgba(255,255,255,0.9)" strokeWidth="1.8" />
+          <ellipse cx="0" cy="-7" rx="16" ry="9" fill="none" stroke="rgba(255,255,255,0.9)" strokeWidth="1.6" />
 
-        {/* Mini campo de treino */}
-        <polygon
-          points={pts([
-            [x0, y0, 0.2],
-            [x1, y0, 0.2],
-            [x1, y1, 0.2],
-            [x0, y1, 0.2],
-          ])}
-          fill={level <= 2 ? '#c2a676' : level <= 5 ? '#4d9b25' : '#22c55e'}
-          stroke={active ? '#fbbf24' : INK}
-          strokeWidth={active ? '3' : '1.8'}
-        />
-
-        {/* Linhas do mini campo */}
-        <polygon
-          points={pts([
-            [x0 + 10, y0 + 10, 0.4],
-            [x1 - 10, y0 + 10, 0.4],
-            [x1 - 10, y1 - 10, 0.4],
-            [x0 + 10, y1 - 10, 0.4],
-          ])}
-          fill="none"
-          stroke="rgba(255,255,255,0.88)"
-          strokeWidth="1.4"
-        />
-        <polyline
-          points={pts([
-            [cx, y0 + 10, 0.4],
-            [cx, y1 - 10, 0.4],
-          ])}
-          fill="none"
-          stroke="rgba(255,255,255,0.88)"
-          strokeWidth="1.4"
-        />
-
-        {/* Bonequinhos cartoon treinando + cones laranjas */}
-        {[
-          [cx - 28, cy - 12, primary],
-          [cx - 8, cy + 14, '#fbbf24'],
-          [cx + 18, cy - 8, primary],
-          [cx + 30, cy + 16, '#f97316'],
-        ].map(([dx, dy, col], idx) => {
-          const [sx, sy] = iso(dx as number, dy as number, 2);
-          return (
-            <g key={idx} transform={`translate(${sx}, ${sy})`}>
-              <ellipse cx="0" cy="2" rx="4" ry="2" fill="rgba(15,23,42,0.25)" />
-              <circle cx="0" cy="-3" r="4.2" fill={col as string} stroke={INK} strokeWidth="1.4" />
+          {/* Bonequinhos cartoon treinando + bola */}
+          {[
+            [-36, -6, primary],
+            [-8, 12, '#facc15'],
+            [26, -12, primary],
+            [42, 8, '#fb923c'],
+          ].map(([px, py, col], idx) => (
+            <g key={idx} transform={`translate(${px}, ${py})`}>
+              <ellipse cx="0" cy="4" rx="5.5" ry="2.5" fill="rgba(30,41,59,0.28)" />
+              <circle cx="0" cy="-2" r="5.2" fill={col as string} stroke={INK} strokeWidth="1.6" />
+              <circle cx="-1.5" cy="-4" r="1.6" fill="#ffffff" fillOpacity="0.6" />
             </g>
-          );
-        })}
+          ))}
 
-        {/* Evolução do prédio da Academia ao lado do mini campo */}
-        {level >= 2 && (
-          <g>
-            {/* Prédio base */}
-            <IsoBox
-              x0={x0}
-              x1={x0 + (level >= 6 ? 72 : 52)}
-              y0={y0 - (level >= 6 ? 42 : 28)}
-              y1={y0 - 4}
-              z0={0}
-              z1={14 + level * 4.2}
-              topColor={level >= 8 ? '#38bdf8' : primary}
-              leftColor="#f8fafc"
-              rightColor="#cbd5e1"
-              strokeWidth={1.8}
-            />
-            {/* Telhado inclinado / detalhe cartoon */}
-            {level >= 4 && (
-              <IsoBox
-                x0={x0 + 6}
-                x1={x0 + (level >= 6 ? 66 : 46)}
-                y0={y0 - (level >= 6 ? 38 : 24)}
-                y1={y0 - 8}
-                z0={14 + level * 4.2}
-                z1={20 + level * 4.4}
-                topColor={level >= 8 ? accent : secondary}
-                leftColor={primary}
-                rightColor={darkenHex(primary, 0.78)}
-                strokeWidth={1.6}
+          {/* Prédio curvo da Academia de Treino (N2 → N10) */}
+          {level >= 2 && (
+            <g transform="translate(-48, -42)">
+              {/* Sombra suave */}
+              <ellipse cx="4" cy="14" rx={level >= 6 ? 44 : 32} ry="14" fill="rgba(30,41,59,0.24)" />
+              {/* Corpo arredondado da academia */}
+              <rect
+                x={level >= 6 ? -38 : -26}
+                y={-18 - level * 3.5}
+                width={level >= 6 ? 76 : 52}
+                height={30 + level * 3.5}
+                rx="12"
+                fill="#fffbeb"
+                stroke={INK}
+                strokeWidth="2.2"
               />
-            )}
-            {/* Janelas de vidro da academia (N6+) */}
-            {level >= 6 && (
-              <polygon
-                points={pts([
-                  [x0 + 8, y0 - 3.5, 10],
-                  [x0 + 62, y0 - 3.5, 10],
-                  [x0 + 62, y0 - 3.5, 24],
-                  [x0 + 8, y0 - 3.5, 24],
-                ])}
+              {/* Telhado curvo em abóbada na cor do clube */}
+              <path
+                d={`M ${level >= 6 ? -42 : -30} ${-14 - level * 3.5} Q 0 ${-38 - level * 4} ${level >= 6 ? 42 : 30} ${-14 - level * 3.5} Z`}
+                fill={level >= 8 ? '#38bdf8' : primary}
+                stroke={INK}
+                strokeWidth="2.2"
+                strokeLinejoin="round"
+              />
+              {/* Janelas arqueadas cartoon */}
+              <rect
+                x={level >= 6 ? -26 : -16}
+                y={-6 - level * 2}
+                width={level >= 6 ? 52 : 32}
+                height="13"
+                rx="6"
                 fill="#7dd3fc"
                 stroke={INK}
-                strokeWidth="1.4"
+                strokeWidth="1.6"
               />
+              {/* Bandeirinha do clube no telhado (N5+) */}
+              {level >= 5 && (
+                <g transform={`translate(0, ${-28 - level * 3.8})`}>
+                  <line x1="0" y1="0" x2="0" y2="-16" stroke={INK} strokeWidth="2" />
+                  <path
+                    d="M 0 -16 Q 9 -14 16 -10 Q 9 -7 0 -6 Z"
+                    fill={accent}
+                    stroke={INK}
+                    strokeWidth="1.2"
+                  />
+                </g>
+              )}
+            </g>
+          )}
+        </g>
+
+        {/* Expansão do CT para o 2º campo cercado superior (N5+)! */}
+        {level >= 5 && (
+          <g transform="translate(525, 232)">
+            <polygon
+              points="-90,-6 -4,-48 92,-4 6,42"
+              fill={level >= 8 ? '#22c55e' : '#4ade80'}
+              fillOpacity="0.92"
+              stroke="#ffffff"
+              strokeWidth="2"
+              strokeLinejoin="round"
+            />
+            <polygon
+              points="-76,-5 -3,-39 78,-3 5,34"
+              fill="none"
+              stroke="rgba(255,255,255,0.9)"
+              strokeWidth="1.6"
+            />
+            <line x1="-38" y1="16" x2="38" y2="-21" stroke="rgba(255,255,255,0.9)" strokeWidth="1.6" />
+            {level >= 8 && (
+              /* Domo coberto de treino tático indoor no N8+ */
+              <g transform="translate(8, -14)">
+                <ellipse cx="0" cy="8" rx="34" ry="13" fill="rgba(30,41,59,0.22)" />
+                <path
+                  d="M -32 6 A 32 24 0 0 1 32 6 Z"
+                  fill="#e0f2fe"
+                  stroke={INK}
+                  strokeWidth="2.2"
+                />
+                <path
+                  d="M -18 -2 A 20 14 0 0 1 12 -12"
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="3.5"
+                  strokeLinecap="round"
+                />
+              </g>
             )}
           </g>
         )}
 
         {/* Pin do CT */}
-        <g transform={`translate(${px}, ${py})`}>
+        <g transform={`translate(${cx}, ${cy + 58})`}>
           <rect
-            x="-36"
-            y="-11"
-            width="72"
-            height="21"
-            rx="10.5"
-            fill={active ? '#fbbf24' : '#0f172a'}
+            x="-40"
+            y="-12"
+            width="80"
+            height="23"
+            rx="11.5"
+            fill={active ? '#fbbf24' : '#1e293b'}
             stroke={active ? '#ffffff' : '#fbbf24'}
-            strokeWidth="2"
+            strokeWidth="2.2"
           />
           <text
             x="0"
-            y="3"
+            y="3.5"
             textAnchor="middle"
             fill={active ? '#0f172a' : '#ffffff'}
-            fontSize="10.5"
+            fontSize="11.5"
             fontWeight="900"
           >
             CT • N{level}
@@ -1408,387 +1156,352 @@ export function IsometricComplexMap({
   };
 
   /**
-   * DEPARTAMENTO MÉDICO & FISIO (DM) — MOVIDO PARA O LADO INFERIOR ESQUERDO!
-   * Evolução cartoon:
-   * N1-N2: Tenda médica + pequena ambulância fofa
-   * N3-N5: Clínica moderna com telhado arredondado + ambulância
-   * N6-N8: Domo de vidro de ciência esportiva + ala de fisioterapia
-   * N9-N10: Complexo Bio-Lab com domo duplo brilhante + heliponto (H)!
+   * DEPARTAMENTO MÉDICO & FISIOTERAPIA (DM) — Lote cercado por arbustos no
+   * CANTO INFERIOR ESQUERDO do background.jpeg!
+   * Design 100% curvo e cartoonesco (tenda → clínica arredondada → domo de vidro → complexo duplo com heliponto).
    */
   const renderMedicalDept = () => {
     const level = club.complex.medicalDept;
     const active = isSelectedFacility('medicalDept');
-    // Posição: INFERIOR ESQUERDO em primeiro plano (totalmente visível em todos os níveis!)
-    const cx = -180;
-    const cy = 315;
-    const [sx, sy] = iso(cx, cy, 0);
-    const domeRadius = 24 + level * 1.9;
+    // Centro exato do jardim cercado por arbustos no canto inferior esquerdo!
+    const cx = 216;
+    const cy = 574;
 
     return (
       <g
         onClick={() => onSelect({ kind: 'facility', key: 'medicalDept' })}
-        onMouseEnter={() => setFacilityHover('medicalDept', [cx, cy, 48])}
+        onMouseEnter={() => setFacilityHover('medicalDept', cx, cy - 55)}
         onMouseLeave={() => setHovered(null)}
         className="cursor-pointer"
         style={{
           filter: active ? 'drop-shadow(0 0 10px rgba(251,191,36,0.95))' : undefined,
         }}
       >
-        {/* Pátio asfaltado/claro da clínica */}
-        <polygon
-          points={pts([
-            [cx - 64, cy - 52, 0],
-            [cx + 64, cy - 52, 0],
-            [cx + 64, cy + 52, 0],
-            [cx - 64, cy + 52, 0],
-          ])}
-          fill="#e2e8f0"
-          stroke={active ? '#fbbf24' : INK}
-          strokeWidth={active ? '3' : '1.8'}
-          strokeLinejoin="round"
-        />
+        <g transform={`translate(${cx}, ${cy})`}>
+          {/* Pátio arredondado claro dentro dos arbustos */}
+          <ellipse
+            cx="0"
+            cy="14"
+            rx="84"
+            ry="44"
+            fill="#f1f5f9"
+            fillOpacity="0.88"
+            stroke={active ? '#fbbf24' : '#94a3b8'}
+            strokeWidth={active ? '3.5' : '2'}
+          />
 
-        {level <= 2 ? (
-          /* N1–N2: Posto médico / tenda cartoon com toldo vermelho e branco */
-          <g>
-            <IsoBox
-              x0={cx - 32}
-              x1={cx + 22}
-              y0={cy - 24}
-              y1={cy + 20}
-              z0={0}
-              z1={20 + level * 3}
-              topColor="#ffffff"
-              leftColor="#f1f5f9"
-              rightColor="#cbd5e1"
-              strokeWidth={1.8}
-            />
-            {/* Faixa vermelha da tenda */}
-            <IsoBox
-              x0={cx - 34}
-              x1={cx + 24}
-              y0={cy - 26}
-              y1={cy + 22}
-              z0={18 + level * 3}
-              z1={25 + level * 3}
-              topColor="#ef4444"
-              leftColor="#dc2626"
-              rightColor="#b91c1c"
-              strokeWidth={1.7}
-            />
-          </g>
-        ) : level <= 5 ? (
-          /* N3–N5: Clínica Esportiva Cartoon com janelas ciano e fachada ampla */
-          <g>
-            <IsoBox
-              x0={cx - 44}
-              x1={cx + 34}
-              y0={cy - 32}
-              y1={cy + 26}
-              z0={0}
-              z1={26 + level * 4}
-              topColor="#f8fafc"
-              leftColor="#ffffff"
-              rightColor="#cbd5e1"
-              strokeWidth={2}
-            />
-            {/* Janela panorâmica ciano */}
-            <polygon
-              points={pts([
-                [cx - 34, cy + 26.5, 10],
-                [cx + 24, cy + 26.5, 10],
-                [cx + 24, cy + 26.5, 22],
-                [cx - 34, cy + 26.5, 22],
-              ])}
-              fill="#7dd3fc"
-              stroke={INK}
-              strokeWidth="1.5"
-            />
-            {/* Topo decorativo */}
-            <IsoBox
-              x0={cx - 38}
-              x1={cx + 28}
-              y0={cy - 26}
-              y1={cy + 20}
-              z0={26 + level * 4}
-              z1={32 + level * 4}
-              topColor="#e0f2fe"
-              leftColor="#fb7185"
-              rightColor="#e11d48"
-              strokeWidth={1.7}
-            />
-          </g>
-        ) : (
-          /* N6–N10: Domo Futurista de Ciência Esportiva + Ala + Heliponto no N9-N10 */
-          <g>
-            {/* Ala lateral branca + heliponto no N9-N10 */}
-            <IsoBox
-              x0={cx + 12}
-              x1={cx + 56}
-              y0={cy - 38}
-              y1={cy + 28}
-              z0={0}
-              z1={22 + level * 3}
-              topColor={level >= 9 ? '#334155' : '#f1f5f9'}
-              leftColor="#f8fafc"
-              rightColor="#cbd5e1"
-              strokeWidth={1.8}
-            />
-            {level >= 9 && (() => {
-              const [hx, hy] = iso(cx + 34, cy - 5, 22 + level * 3);
-              return (
-                <g transform={`translate(${hx}, ${hy})`}>
-                  <ellipse
-                    cx="0"
-                    cy="0"
-                    rx="15"
-                    ry="8"
-                    fill="#1e293b"
-                    stroke="#facc15"
-                    strokeWidth="2"
-                  />
-                  <text
-                    x="0"
-                    y="3.5"
-                    textAnchor="middle"
-                    fill="#facc15"
-                    fontSize="11"
-                    fontWeight="900"
-                  >
-                    H
-                  </text>
-                </g>
-              );
-            })()}
+          {level <= 2 ? (
+            /* N1–N2: Tenda médica curva listrada de vermelho e branco */
+            <g>
+              <ellipse cx="0" cy="8" rx="46" ry="22" fill="rgba(30,41,59,0.2)" />
+              <path
+                d="M -42 6 L -42 -22 Q 0 -58 42 -22 L 42 6 Q 0 18 -42 6 Z"
+                fill="#ffffff"
+                stroke={INK}
+                strokeWidth="2.4"
+                strokeLinejoin="round"
+              />
+              {/* Faixas vermelhas curvas da tenda */}
+              <path
+                d="M -42 -22 Q 0 -58 42 -22 Q 0 -10 -42 -22 Z"
+                fill="#ef4444"
+                stroke={INK}
+                strokeWidth="2"
+              />
+              {/* Entrada arqueada */}
+              <path
+                d="M -12 10 L -12 -8 A 12 10 0 0 1 12 -8 L 12 10 Z"
+                fill="#cbd5e1"
+                stroke={INK}
+                strokeWidth="1.8"
+              />
+            </g>
+          ) : level <= 5 ? (
+            /* N3–N5: Clínica Esportiva Cartoon com telhado curvo e fachada simpática */
+            <g>
+              <ellipse cx="0" cy="12" rx="64" ry="28" fill="rgba(30,41,59,0.22)" />
+              {/* Corpo arredondado da clínica */}
+              <rect
+                x="-56"
+                y={-36 - level * 3}
+                width="112"
+                height={46 + level * 3}
+                rx="18"
+                fill="#ffffff"
+                stroke={INK}
+                strokeWidth="2.4"
+              />
+              {/* Telhado curvo coral-vermelho */}
+              <path
+                d={`M -62 ${-30 - level * 3} Q 0 ${-64 - level * 3.5} 62 ${-30 - level * 3} Q 0 ${-20 - level * 3} -62 ${-30 - level * 3} Z`}
+                fill="#f43f5e"
+                stroke={INK}
+                strokeWidth="2.4"
+                strokeLinejoin="round"
+              />
+              {/* Janelas curvas de vidro ciano */}
+              <rect x="-42" y="-16" width="24" height="16" rx="8" fill="#7dd3fc" stroke={INK} strokeWidth="1.8" />
+              <rect x="18" y="-16" width="24" height="16" rx="8" fill="#7dd3fc" stroke={INK} strokeWidth="1.8" />
+              {/* Porta arqueada */}
+              <path
+                d="M -11 10 L -11 -10 A 11 10 0 0 1 11 -10 L 11 10 Z"
+                fill="#38bdf8"
+                stroke={INK}
+                strokeWidth="1.8"
+              />
+            </g>
+          ) : (
+            /* N6–N10: Domo Curvo de Ciência Esportiva + Ala + Heliponto no N9-N10 */
+            <g>
+              <ellipse cx="0" cy="14" rx="76" ry="34" fill="rgba(30,41,59,0.24)" />
 
-            {/* Domo principal de vidro */}
-            <ellipse
-              cx={sx - 12}
-              cy={sy + 2}
-              rx={domeRadius + 4}
-              ry={(domeRadius + 4) * 0.52}
-              fill="#cbd5e1"
-              stroke={INK}
-              strokeWidth="2"
-            />
-            <path
-              d={`M ${sx - 12 - domeRadius} ${sy} A ${domeRadius} ${domeRadius * 0.96} 0 0 1 ${sx - 12 + domeRadius} ${sy} Z`}
-              fill={level >= 9 ? '#38bdf8' : '#7dd3fc'}
-              stroke={INK}
+              {/* Ala lateral curva com Heliponto circular no N9–N10 */}
+              <g transform="translate(40, 2)">
+                <rect
+                  x="-26"
+                  y={-28 - level * 2}
+                  width="56"
+                  height={38 + level * 2}
+                  rx="16"
+                  fill="#f8fafc"
+                  stroke={INK}
+                  strokeWidth="2.2"
+                />
+                {level >= 9 && (
+                  <g transform={`translate(2, ${-24 - level * 2})`}>
+                    <ellipse
+                      cx="0"
+                      cy="0"
+                      rx="22"
+                      ry="11"
+                      fill="#1e293b"
+                      stroke="#facc15"
+                      strokeWidth="2.4"
+                    />
+                    <text
+                      x="0"
+                      y="4.5"
+                      textAnchor="middle"
+                      fill="#facc15"
+                      fontSize="13"
+                      fontWeight="900"
+                    >
+                      H
+                    </text>
+                  </g>
+                )}
+              </g>
+
+              {/* Grande Domo de Vidro Curvo */}
+              <g transform="translate(-14, 6)">
+                <ellipse cx="0" cy="4" rx={40 + level * 1.4} ry="21" fill="#cbd5e1" stroke={INK} strokeWidth="2.2" />
+                <path
+                  d={`M ${-(38 + level * 1.3)} 2 A ${38 + level * 1.3} ${36 + level * 1.5} 0 0 1 ${38 + level * 1.3} 2 Z`}
+                  fill={level >= 9 ? '#38bdf8' : '#7dd3fc'}
+                  stroke={INK}
+                  strokeWidth="2.4"
+                />
+                {/* Nervuras curvas e brilho cartoon */}
+                <path
+                  d={`M ${-(22 + level)} ${-16 - level * 0.5} A 28 24 0 0 1 12 ${-30 - level}`}
+                  fill="none"
+                  stroke="#ffffff"
+                  strokeWidth="4.2"
+                  strokeLinecap="round"
+                />
+                <path
+                  d={`M 0 ${-(36 + level * 1.4)} Q 14 -14 14 2`}
+                  fill="none"
+                  stroke="#0369a1"
+                  strokeWidth="1.6"
+                  strokeOpacity="0.5"
+                />
+              </g>
+            </g>
+          )}
+
+          {/* Ambulância fofa e arredondada estacionada na frente */}
+          <g transform="translate(-52, 26)">
+            <ellipse cx="0" cy="8" rx="22" ry="8" fill="rgba(30,41,59,0.22)" />
+            <rect x="-18" y="-8" width="36" height="16" rx="7" fill="#ffffff" stroke={INK} strokeWidth="2" />
+            <rect x="4" y="-5" width="11" height="8" rx="3" fill="#7dd3fc" stroke={INK} strokeWidth="1.4" />
+            <rect x="-12" y="-1" width="10" height="3" rx="1" fill="#ef4444" />
+            <circle cx="-4" cy="-10" r="3.2" fill="#ef4444" stroke={INK} strokeWidth="1.3" />
+            <circle cx="-10" cy="8" r="4" fill="#1e293b" />
+            <circle cx="10" cy="8" r="4" fill="#1e293b" />
+          </g>
+
+          {/* Medalhão gigante da Cruz Vermelha */}
+          <g transform={`translate(${level >= 6 ? -14 : 0}, ${level <= 2 ? -28 : level <= 5 ? -36 - level * 2.5 : -24 - level})`}>
+            <circle cx="0" cy="0" r="15" fill="#ffffff" stroke={INK} strokeWidth="2.2" />
+            <rect x="-9" y="-3" width="18" height="6" rx="1.5" fill="#ef4444" />
+            <rect x="-3" y="-9" width="6" height="18" rx="1.5" fill="#ef4444" />
+          </g>
+
+          {/* Pin do DM */}
+          <g transform="translate(0, 56)">
+            <rect
+              x="-44"
+              y="-12"
+              width="88"
+              height="23"
+              rx="11.5"
+              fill={active ? '#fbbf24' : '#1e293b'}
+              stroke={active ? '#ffffff' : '#fb7185'}
               strokeWidth="2.2"
             />
-            {/* Nervura & reflexo cartoon no domo */}
-            <path
-              d={`M ${sx - 12 - domeRadius * 0.58} ${sy - domeRadius * 0.34} A ${domeRadius * 0.58} ${domeRadius * 0.5} 0 0 1 ${sx - 12 + domeRadius * 0.25} ${sy - domeRadius * 0.68}`}
-              fill="none"
-              stroke="#ffffff"
-              strokeWidth="3.5"
-              strokeLinecap="round"
-            />
-            <path
-              d={`M ${sx - 12} ${sy - domeRadius * 0.96} L ${sx - 12} ${sy}`}
-              stroke="#0369a1"
-              strokeWidth="1.4"
-              strokeOpacity="0.55"
-            />
+            <text
+              x="0"
+              y="3.5"
+              textAnchor="middle"
+              fill={active ? '#0f172a' : '#ffffff'}
+              fontSize="11.5"
+              fontWeight="900"
+            >
+              DM • N{level}
+            </text>
           </g>
-        )}
-
-        {/* Ambulância cartoon estacionada na frente do DM */}
-        <g>
-          <IsoBox
-            x0={cx - 46}
-            x1={cx - 18}
-            y0={cy + 30}
-            y1={cy + 44}
-            z0={0}
-            z1={11}
-            topColor="#ffffff"
-            leftColor="#f8fafc"
-            rightColor="#cbd5e1"
-            strokeWidth={1.5}
-          />
-          {(() => {
-            const [ax, ay] = iso(cx - 32, cy + 37, 13);
-            return (
-              <circle cx={ax} cy={ay} r="3" fill="#ef4444" stroke={INK} strokeWidth="1" />
-            );
-          })()}
-        </g>
-
-        {/* Emblema gigante da Cruz Vermelha */}
-        <g
-          transform={`translate(${sx - (level >= 6 ? 12 : 4)}, ${
-            sy - (level <= 2 ? 32 : level <= 5 ? 36 + level * 3 : domeRadius * 0.55)
-          })`}
-        >
-          <circle cx="0" cy="0" r="12" fill="#ffffff" stroke={INK} strokeWidth="1.8" />
-          <rect x="-7.5" y="-2.5" width="15" height="5" rx="1" fill="#ef4444" />
-          <rect x="-2.5" y="-7.5" width="5" height="15" rx="1" fill="#ef4444" />
-        </g>
-
-        {/* Pin do DM */}
-        <g transform={`translate(${sx}, ${sy + 48})`}>
-          <rect
-            x="-40"
-            y="-11"
-            width="80"
-            height="21"
-            rx="10.5"
-            fill={active ? '#fbbf24' : '#0f172a'}
-            stroke={active ? '#ffffff' : '#fb7185'}
-            strokeWidth="2"
-          />
-          <text
-            x="0"
-            y="3"
-            textAnchor="middle"
-            fill={active ? '#0f172a' : '#ffffff'}
-            fontSize="10.5"
-            fontWeight="900"
-          >
-            DM • N{level}
-          </text>
         </g>
       </g>
     );
   };
 
   /**
-   * PRÉDIO ADMINISTRATIVO & MARKETING — Lado inferior direito (estilo cartoon + torre de vidro!)
+   * PRÉDIO ADMINISTRATIVO & MARKETING (MKT) — Encaixado no lote gramado do
+   * LADO DIREITO do background.jpeg (zero sobreposição com o estádio!).
+   * Torre oval curva estilo cartoon + megapainel de patrocínio!
    */
   const renderMarketingHQ = () => {
     const level = club.complex.adminMarketing;
     const active = isSelectedFacility('adminMarketing');
-    const cx = 372;
-    const cy = 52;
-    const [sx, sy] = iso(cx, cy, 0);
+    // Centro exato do lote gramado direito (x=1090..1345, y=405..575)
+    const cx = 1226;
+    const cy = 492;
     const sponsorName = club.sponsors[0]?.brandName.split(' ')[0] ?? club.shortName;
-
-    const towerHeight = 16 + level * 8.5; // Evolui de quiosque baixo (24px) até arranha-céu (101px)!
+    const towerH = 26 + level * 11; // Cresce de quiosque simpático (37px) até torre curva de 136px!
 
     return (
       <g
         onClick={() => onSelect({ kind: 'facility', key: 'adminMarketing' })}
-        onMouseEnter={() => setFacilityHover('adminMarketing', [cx, cy, towerHeight + 25])}
+        onMouseEnter={() => setFacilityHover('adminMarketing', cx, cy - towerH - 22)}
         onMouseLeave={() => setHovered(null)}
         className="cursor-pointer"
         style={{
           filter: active ? 'drop-shadow(0 0 10px rgba(251,191,36,0.95))' : undefined,
         }}
       >
-        {/* Praça da sede */}
-        <polygon
-          points={pts([
-            [cx - 56, cy - 48, 0],
-            [cx + 56, cy - 48, 0],
-            [cx + 56, cy + 48, 0],
-            [cx - 56, cy + 48, 0],
-          ])}
-          fill="#cbd5e1"
-          stroke={active ? '#fbbf24' : INK}
-          strokeWidth={active ? '3' : '1.6'}
-        />
+        <g transform={`translate(${cx}, ${cy})`}>
+          {/* Base circular pavimentada dentro do lote direito */}
+          <ellipse
+            cx="0"
+            cy="12"
+            rx="72"
+            ry="34"
+            fill="#e2e8f0"
+            fillOpacity="0.9"
+            stroke={active ? '#fbbf24' : '#94a3b8'}
+            strokeWidth={active ? '3.5' : '2'}
+          />
+          <ellipse cx="4" cy="14" rx="52" ry="22" fill="rgba(30,41,59,0.22)" />
 
-        {/* Torre comercial evolutiva */}
-        <IsoBox
-          x0={cx - 32}
-          x1={cx + 32}
-          y0={cy - 26}
-          y1={cy + 26}
-          z0={0}
-          z1={towerHeight}
-          topColor={level >= 8 ? '#38bdf8' : primary}
-          leftColor={level >= 6 ? '#bae6fd' : '#f8fafc'}
-          rightColor={level >= 6 ? '#7dd3fc' : '#cbd5e1'}
-          strokeWidth={2}
-        />
+          {/* Corpo cilíndrico / oval curvo da sede comercial */}
+          <path
+            d={`M -44 8 L -44 ${10 - towerH} A 44 19 0 0 1 44 ${10 - towerH} L 44 8 A 44 19 0 0 1 -44 8 Z`}
+            fill={level >= 6 ? '#bae6fd' : '#fffbeb'}
+            stroke={INK}
+            strokeWidth="2.4"
+          />
 
-        {/* Andares / janelas cartoon na torre (N4+) */}
-        {level >= 4 &&
-          Array.from({ length: Math.min(5, Math.floor(level / 2)) }).map((_, floor) => {
-            const fz = 12 + floor * 16;
-            if (fz + 8 > towerHeight) return null;
-            return (
-              <polygon
-                key={floor}
-                points={pts([
-                  [cx - 24, cy + 26.6, fz],
-                  [cx + 24, cy + 26.6, fz],
-                  [cx + 24, cy + 26.6, fz + 8],
-                  [cx - 24, cy + 26.6, fz + 8],
-                ])}
-                fill={level >= 8 ? '#0284c7' : '#38bdf8'}
+          {/* Faixas curvas de janelas panorâmicas (N3+) */}
+          {level >= 3 &&
+            Array.from({ length: Math.min(5, Math.ceil(level / 2)) }).map((_, floor) => {
+              const fy = -8 - floor * 21;
+              if (fy < 18 - towerH) return null;
+              return (
+                <path
+                  key={floor}
+                  d={`M -38 ${fy} A 38 15 0 0 0 38 ${fy} L 38 ${fy + 10} A 38 15 0 0 1 -38 ${fy + 10} Z`}
+                  fill={level >= 8 ? '#0284c7' : '#38bdf8'}
+                  stroke={INK}
+                  strokeWidth="1.4"
+                />
+              );
+            })}
+
+          {/* Topo curvo / cúpula na cor do clube */}
+          <ellipse
+            cx="0"
+            cy={10 - towerH}
+            rx="44"
+            ry="19"
+            fill={level >= 8 ? '#38bdf8' : primary}
+            stroke={INK}
+            strokeWidth="2.4"
+          />
+
+          {/* Coroa VIP & antena no N8–N10 */}
+          {level >= 8 && (
+            <g transform={`translate(0, ${4 - towerH})`}>
+              <path
+                d="M -26 2 A 26 20 0 0 1 26 2 Z"
+                fill={accent}
                 stroke={INK}
-                strokeWidth="1.2"
+                strokeWidth="2"
               />
-            );
-          })}
+              <line x1="0" y1="-18" x2="0" y2="-36" stroke={INK} strokeWidth="2.6" strokeLinecap="round" />
+              <circle cx="0" cy="-38" r="4.5" fill="#fef08a" stroke={INK} strokeWidth="1.6" />
+            </g>
+          )}
 
-        {/* Coroa VIP no topo da torre (N8+) */}
-        {level >= 8 && (
-          <IsoBox
-            x0={cx - 20}
-            x1={cx + 20}
-            y0={cy - 16}
-            y1={cy + 16}
-            z0={towerHeight}
-            z1={towerHeight + 14}
-            topColor={accent}
-            leftColor={primary}
-            rightColor={darkenHex(primary, 0.78)}
-            strokeWidth={1.8}
-          />
-        )}
+          {/* Megapainel Curvo do Patrocinador */}
+          <g transform={`translate(0, ${-towerH - (level >= 8 ? 14 : 6)})`}>
+            <line x1="-24" y1="12" x2="-24" y2="24" stroke={INK} strokeWidth="3.2" />
+            <line x1="24" y1="12" x2="24" y2="24" stroke={INK} strokeWidth="3.2" />
+            <rect
+              x="-48"
+              y="-18"
+              width="96"
+              height="34"
+              rx="12"
+              fill={level >= 6 ? '#0f172a' : '#ffffff'}
+              stroke={active ? '#fbbf24' : level >= 6 ? '#38bdf8' : INK}
+              strokeWidth="2.8"
+            />
+            <text
+              x="0"
+              y="4"
+              textAnchor="middle"
+              fill={level >= 6 ? '#38bdf8' : primary}
+              fontSize="13.5"
+              fontWeight="900"
+            >
+              {sponsorName.slice(0, 9).toUpperCase()}
+            </text>
+          </g>
 
-        {/* Outdoor / Megapainel de Patrocínio gigante */}
-        <g transform={`translate(${sx - 18}, ${sy - towerHeight - 16})`}>
-          <line x1="-22" y1="12" x2="-22" y2="26" stroke={INK} strokeWidth="3.5" />
-          <line x1="22" y1="12" x2="22" y2="26" stroke={INK} strokeWidth="3.5" />
-          <rect
-            x="-40"
-            y="-18"
-            width="80"
-            height="34"
-            rx="6"
-            fill={level >= 6 ? '#0f172a' : '#ffffff'}
-            stroke={active ? '#fbbf24' : level >= 6 ? '#38bdf8' : INK}
-            strokeWidth="2.6"
-          />
-          <text
-            x="0"
-            y="4"
-            textAnchor="middle"
-            fill={level >= 6 ? '#38bdf8' : primary}
-            fontSize="12"
-            fontWeight="900"
-          >
-            {sponsorName.slice(0, 9).toUpperCase()}
-          </text>
-        </g>
-
-        {/* Pin do Marketing */}
-        <g transform={`translate(${sx}, ${sy + 42})`}>
-          <rect
-            x="-44"
-            y="-11"
-            width="88"
-            height="21"
-            rx="10.5"
-            fill={active ? '#fbbf24' : '#0f172a'}
-            stroke={active ? '#ffffff' : '#38bdf8'}
-            strokeWidth="2"
-          />
-          <text
-            x="0"
-            y="3"
-            textAnchor="middle"
-            fill={active ? '#0f172a' : '#ffffff'}
-            fontSize="10.5"
-            fontWeight="900"
-          >
-            MKT • N{level}
-          </text>
+          {/* Pin do Marketing */}
+          <g transform="translate(0, 48)">
+            <rect
+              x="-48"
+              y="-12"
+              width="96"
+              height="23"
+              rx="11.5"
+              fill={active ? '#fbbf24' : '#1e293b'}
+              stroke={active ? '#ffffff' : '#38bdf8'}
+              strokeWidth="2.2"
+            />
+            <text
+              x="0"
+              y="3.5"
+              textAnchor="middle"
+              fill={active ? '#0f172a' : '#ffffff'}
+              fontSize="11.5"
+              fontWeight="900"
+            >
+              MKT • N{level}
+            </text>
+          </g>
         </g>
       </g>
     );
@@ -1805,165 +1518,57 @@ export function IsometricComplexMap({
         role="img"
         aria-label={`Complexo Esportivo do ${club.name}`}
       >
-        <defs>
-          <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#38bdf8" />
-            <stop offset="55%" stopColor="#bae6fd" />
-            <stop offset="100%" stopColor="#ecfccb" />
-          </linearGradient>
-          <linearGradient id="terrainGrad" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0%" stopColor="#a3e635" />
-            <stop offset="45%" stopColor="#65a30d" />
-            <stop offset="100%" stopColor="#3f6212" />
-          </linearGradient>
-        </defs>
-
-        {/* Céu cartoon vibrante */}
-        <rect x="0" y="0" width={VIEW_W} height="205" fill="url(#skyGrad)" />
-        <CartoonCloud x={180} y={56} scale={1.1} />
-        <CartoonCloud x={490} y={42} scale={0.85} />
-        <CartoonCloud x={850} y={48} scale={1.0} />
-
-        {/* Baía / Lago azul no horizonte */}
-        <path
-          d="M 120 150 Q 480 112 860 142 L 960 185 L 80 185 Z"
-          fill="#38bdf8"
-          stroke="#0284c7"
-          strokeWidth="1.5"
+        {/* Background ilustrado fornecido pelo usuário */}
+        <image
+          href={complexBg}
+          x="0"
+          y="0"
+          width={VIEW_W}
+          height={VIEW_H}
+          preserveAspectRatio="xMidYMid slice"
         />
 
-        {/* Colinas verdes em camadas */}
-        <path
-          d="M 0 165 Q 290 125 600 152 T 1200 145 L 1200 740 L 0 740 Z"
-          fill="url(#terrainGrad)"
-        />
-        <path
-          d="M 0 170 Q 290 130 600 156 T 1200 148"
-          fill="none"
-          stroke="#4d7c0f"
-          strokeWidth="2.5"
-          strokeOpacity="0.5"
-        />
-
-        {/* Cidade cartoon ao fundo (topo direito) */}
-        <g
+        {/* Área interativa invisível sobre a Cidade cartoon do background (topo direito) */}
+        <rect
+          x="840"
+          y="35"
+          width="730"
+          height="320"
+          fill="transparent"
+          className="cursor-pointer"
           onMouseEnter={() =>
             setHovered({
               title: 'Cidade & Torcida',
               subtitle: `Onde os torcedores do ${club.shortName} moram`,
               stat: `Capacidade: ${totalCapacity.toLocaleString('pt-BR')} • Paixão: ${'❤️'.repeat(passionHearts)}`,
               badge: `Prestígio ${club.prestige}`,
-              x: 1015,
-              y: 135,
+              x: 1180,
+              y: 190,
             })
           }
           onMouseLeave={() => setHovered(null)}
-          className="cursor-pointer"
-        >
-          <polygon points="905,155 1175,132 1200,220 945,235" fill="#64748b" fillOpacity="0.48" />
-          {/* Prédios cartoon com janelinhas e telhados */}
-          {[
-            { x: 935, y: 92, w: 30, h: 52, fill: '#f8fafc', roof: null },
-            { x: 970, y: 72, w: 36, h: 72, fill: '#e2e8f0', roof: null },
-            { x: 1012, y: 104, w: 30, h: 40, fill: '#fef3c7', roof: '#ef4444' },
-            { x: 1050, y: 80, w: 40, h: 64, fill: '#dbeafe', roof: null },
-            { x: 1098, y: 108, w: 32, h: 38, fill: '#fde68a', roof: '#f97316' },
-          ].map((b, i) => (
-            <g key={i}>
-              <rect
-                x={b.x}
-                y={b.y}
-                width={b.w}
-                height={b.h}
-                rx="2"
-                fill={b.fill}
-                stroke={INK}
-                strokeWidth="2"
-              />
-              {b.roof && (
-                <polygon
-                  points={`${b.x - 4},${b.y} ${b.x + b.w / 2},${b.y - 16} ${b.x + b.w + 4},${b.y}`}
-                  fill={b.roof}
-                  stroke={INK}
-                  strokeWidth="2"
-                  strokeLinejoin="round"
-                />
-              )}
-              <rect x={b.x + 6} y={b.y + 8} width="6" height="6" fill="#38bdf8" />
-              <rect x={b.x + b.w - 12} y={b.y + 8} width="6" height="6" fill="#38bdf8" />
-              <rect x={b.x + 6} y={b.y + 20} width="6" height="6" fill="#38bdf8" />
-              <rect x={b.x + b.w - 12} y={b.y + 20} width="6" height="6" fill="#38bdf8" />
-            </g>
-          ))}
-        </g>
-
-        {/* Estradas de acesso cartoon */}
-        <polygon
-          points={pts([
-            [-520, 44, 0],
-            [520, 44, 0],
-            [520, 74, 0],
-            [-520, 74, 0],
-          ])}
-          fill="#d6ba8a"
-          stroke="#a18254"
-          strokeWidth="1.6"
-        />
-        <polygon
-          points={pts([
-            [-235, -360, 0],
-            [-202, -360, 0],
-            [-202, 390, 0],
-            [-235, 390, 0],
-          ])}
-          fill="#d6ba8a"
-          stroke="#a18254"
-          strokeWidth="1.6"
         />
 
-        {/* Esplanada / Calçadão em volta do estádio */}
-        <polygon
-          points={pts([
-            [-268, -214, 0],
-            [268, -214, 0],
-            [268, 214, 0],
-            [-268, 214, 0],
-          ])}
-          fill="#e2d1b3"
-          fillOpacity="0.82"
-          stroke="#a18254"
-          strokeWidth="2"
-        />
+        {/* CT nos lotes cercados de branco (superior esquerdo) */}
+        {renderTrainingCenter()}
 
-        {/* Árvores ao fundo */}
-        <CartoonTree x={-310} y={-245} scale={0.9} />
-        <CartoonTree x={-130} y={-275} scale={0.95} />
-        <CartoonTree x={90} y={-265} scale={0.9} />
-        <CartoonTree x={285} y={-225} scale={1.05} />
-        <CartoonTree x={355} y={-105} scale={0.95} />
+        {/* Estádio Oval Curvo em 8 Arcos (ordem de profundidade exata de trás para frente) */}
+        {renderCurvedStand('north')}
+        {renderCurvedStand('northwest')}
+        {renderCurvedStand('northeast')}
+        {renderCurvedStand('west')}
+        {renderCurvedStand('east')}
 
-        {/* Estádio em ordem isométrica (Painter's Algorithm) */}
-        {renderStandSegment('northwest')}
-        {renderStandSegment('north')}
-        {renderStandSegment('west')}
-        {renderStandSegment('northeast')}
-        {renderStandSegment('southwest')}
-
+        {/* Gramado central evolutivo */}
         {renderPitch()}
 
-        {renderStandSegment('east')}
-        {renderStandSegment('south')}
-        {renderStandSegment('southeast')}
+        {renderCurvedStand('southwest')}
+        {renderCurvedStand('southeast')}
+        {renderCurvedStand('south')}
 
-        {/* Prédios em primeiro plano: CT (esquerda), DM (INFERIOR ESQUERDO) e Marketing (INFERIOR DIREITO) */}
-        {renderTrainingCenter()}
+        {/* DM (inferior esquerdo, dentro dos arbustos) e Marketing (lote direito) */}
         {renderMedicalDept()}
         {renderMarketingHQ()}
-
-        <CartoonTree x={-465} y={145} scale={1.05} />
-        <CartoonTree x={-45} y={325} scale={1.1} />
-        <CartoonTree x={175} y={288} scale={1.08} />
-        <CartoonTree x={445} y={195} scale={1.0} />
       </svg>
 
       {/* Balão flutuante estilo jogo ao passar o mouse */}
@@ -1994,7 +1599,7 @@ export function IsometricComplexMap({
       )}
 
       {/* Selo de identidade no canto superior esquerdo */}
-      <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2 rounded-xl border-2 border-white/40 bg-slate-950/75 px-3 py-1.5 backdrop-blur">
+      <div className="pointer-events-none absolute top-3 left-3 flex items-center gap-2 rounded-xl border-2 border-white/50 bg-slate-950/75 px-3 py-1.5 backdrop-blur">
         <span
           className="h-3 w-3 rounded-full ring-2 ring-white/60"
           style={{ backgroundColor: primary }}
