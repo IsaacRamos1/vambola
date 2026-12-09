@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import complexBg from '../assets/complex-bg.jpg';
-import { STADIUM_LV1_PITCH, STADIUM_LV1_STANDS } from '../assets/stadium/lv1';
+import { STADIUM_LV1_STANDS } from '../assets/stadium/lv1';
 import type { Club } from '../types';
 import type { FacilityKey, StandSector } from '../engine/economy';
 import {
@@ -48,8 +48,6 @@ const LV1_STAND_LAYOUT: Record<
   west: { x: 498, y: 368, w: 124, h: 162, pinX: 538, pinY: 448 },
   northwest: { x: 518, y: 296, w: 168, h: 133, pinX: 590, pinY: 332 },
 };
-
-const LV1_PITCH_LAYOUT = { x: 594, y: 366, w: 324, h: 171 };
 
 // 8 segmentos radiais de 43° (com 2° de respiro entre setores — zero sobreposição matemática!)
 const SECTOR_ANGLES: Record<StandSector, [number, number]> = {
@@ -831,36 +829,158 @@ export function IsometricComplexMap({
 
   /**
    * GRAMADO EVOLUTIVO NO CENTRO DO ESTÁDIO OVAL (N1 → N10)
-   * Mantém a progressão adorada: Terrão → Padrão → Listrado → Xadrez → Ondulado FIFA!
+   * No Nível 1 encaixa perfeitamente no miolo dos 8 sprites de estadio_campo_nivel_1.png
+   * (alinhado aos gols Norte/Sul e linhas laterais Leste/Oeste, sem gols duplicados!).
    */
+  const renderLv1IntegratedPitch = () => {
+    const pitchLevel = club.complex.pitchAndLighting;
+    const active = isSelectedFacility('pitchAndLighting');
+
+    const baseFill =
+      pitchLevel <= 2
+        ? '#77a436'
+        : pitchLevel <= 4
+          ? '#56a62c'
+          : pitchLevel <= 6
+            ? '#42a32d'
+            : '#2fa438';
+
+    // Área retangular interna que conecta exatamente às linhas brancas das 8 arquibancadas
+    const x0 = 594;
+    const x1 = 918;
+    const y0 = 382;
+    const y1 = 516;
+    const midX = (x0 + x1) / 2;
+    const midY = (y0 + y1) / 2;
+
+    return (
+      <g
+        onClick={() => onSelect({ kind: 'facility', key: 'pitchAndLighting' })}
+        onMouseEnter={() => setFacilityHover('pitchAndLighting', midX, midY - 8)}
+        onMouseLeave={() => setHovered(null)}
+        className="cursor-pointer"
+      >
+        {/* Solo contínuo preenchendo toda a bacia interna sob as bordas das 8 arquibancadas (zero areia exposta!) */}
+        <rect
+          x={x0 - 24}
+          y={y0 - 16}
+          width={x1 - x0 + 48}
+          height={y1 - y0 + 32}
+          rx="28"
+          fill={pitchLevel <= 2 ? '#b99559' : '#4a8e27'}
+        />
+
+        {/* Tapete do campo */}
+        <rect
+          x={x0}
+          y={y0}
+          width={x1 - x0}
+          height={y1 - y0}
+          rx="8"
+          fill={baseFill}
+          stroke={active ? '#fbbf24' : 'none'}
+          strokeWidth={active ? '3.5' : '0'}
+        />
+
+        {/* Textura cartoonesca conforme nível do gramado */}
+        {pitchLevel <= 2 ? (
+          /* N1–N2: Barro & tufos orgânicos na mesma paleta de estadio_campo_nivel_1.png */
+          <g>
+            {/* Faixas de grama mais clara / ondulada */}
+            <path
+              d="M 602 412 Q 660 398 720 414 T 840 410 T 912 416 L 912 436 Q 850 426 790 438 T 665 432 T 602 440 Z"
+              fill="#88b642"
+              fillOpacity="0.62"
+            />
+            <path
+              d="M 602 464 Q 675 452 745 468 T 870 462 T 912 470 L 912 492 Q 845 480 780 494 T 650 486 T 602 496 Z"
+              fill="#88b642"
+              fillOpacity="0.58"
+            />
+            {/* Manchas orgânicas de terra batida (áreas dos gols e círculo central) */}
+            <ellipse cx={midX} cy={midY} rx="34" ry="18" fill="#c29c60" fillOpacity="0.82" />
+            <ellipse cx={midX} cy={y0 + 16} rx="46" ry="16" fill="#c29c60" fillOpacity="0.85" />
+            <ellipse cx={midX} cy={y1 - 16} rx="46" ry="16" fill="#c29c60" fillOpacity="0.85" />
+            <ellipse cx={x0 + 52} cy={midY - 22} rx="28" ry="12" fill="#ba9458" fillOpacity="0.72" />
+            <ellipse cx={x1 - 54} cy={midY + 20} rx="30" ry="13" fill="#ba9458" fillOpacity="0.72" />
+            <ellipse cx={x0 + 68} cy={y1 - 24} rx="22" ry="9" fill="#c4a064" fillOpacity="0.65" />
+            <ellipse cx={x1 - 70} cy={y0 + 26} rx="24" ry="10" fill="#c4a064" fillOpacity="0.65" />
+          </g>
+        ) : pitchLevel <= 4 ? null : pitchLevel <= 6 ? (
+          /* N5–N6: Listras horizontais aparadas */
+          <g>
+            {[0, 2, 4, 6].map((row) => (
+              <rect
+                key={row}
+                x={x0}
+                y={y0 + (row / 8) * (y1 - y0)}
+                width={x1 - x0}
+                height={(1 / 8) * (y1 - y0)}
+                fill="#86efac"
+                fillOpacity="0.2"
+              />
+            ))}
+          </g>
+        ) : (
+          /* N7–N10: Xadrez profissional */
+          <g>
+            {Array.from({ length: 10 }).map((_, c) =>
+              Array.from({ length: 5 }).map((__, r) =>
+                (c + r) % 2 === 0 ? (
+                  <rect
+                    key={`${c}-${r}`}
+                    x={x0 + (c / 10) * (x1 - x0)}
+                    y={y0 + (r / 5) * (y1 - y0)}
+                    width={(x1 - x0) / 10}
+                    height={(y1 - y0) / 5}
+                    fill="#86efac"
+                    fillOpacity={pitchLevel >= 9 ? 0.28 : 0.2}
+                  />
+                ) : null,
+              ),
+            )}
+          </g>
+        )}
+
+        {/* Marcações de cal brancas alinhadas aos gols Norte/Sul e laterais das arquibancadas */}
+        <g
+          fill="none"
+          stroke={pitchLevel <= 2 ? 'rgba(247,243,230,0.82)' : 'rgba(255,255,255,0.95)'}
+          strokeWidth={pitchLevel <= 2 ? '2.4' : '2.2'}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          {/* Contorno do gramado conectando às linhas das arquibancadas */}
+          <rect x={x0 + 8} y={y0 + 4} width={x1 - x0 - 16} height={y1 - y0 - 8} />
+
+          {/* Linha de meio-campo horizontal */}
+          <line x1={x0 + 8} y1={midY} x2={x1 - 8} y2={midY} />
+
+          {/* Círculo central */}
+          <ellipse cx={midX} cy={midY} rx="36" ry="20" />
+          <circle cx={midX} cy={midY} r="2.8" fill="#f7f3e6" />
+
+          {/* Grande área Norte (conectada ao gol da arquibancada Norte) */}
+          <rect x={midX - 64} y={y0 + 4} width="128" height="32" />
+          <rect x={midX - 30} y={y0 + 4} width="60" height="14" />
+          <path d={`M ${midX - 24} ${y0 + 36} A 26 12 0 0 0 ${midX + 24} ${y0 + 36}`} />
+
+          {/* Grande área Sul (conectada ao gol da arquibancada Sul) */}
+          <rect x={midX - 64} y={y1 - 36} width="128" height="32" />
+          <rect x={midX - 30} y={y1 - 18} width="60" height="14" />
+          <path d={`M ${midX - 24} ${y1 - 36} A 26 12 0 0 1 ${midX + 24} ${y1 - 36}`} />
+        </g>
+      </g>
+    );
+  };
+
   const renderPitch = () => {
     const pitchLevel = club.complex.pitchAndLighting;
     const active = isSelectedFacility('pitchAndLighting');
 
-    // Nível 1: usa o sprite ilustrado recortado do gramado de estadio_campo_nivel_1.png!
-    if (pitchLevel === 1) {
-      return (
-        <g
-          onClick={() => onSelect({ kind: 'facility', key: 'pitchAndLighting' })}
-          onMouseEnter={() => setFacilityHover('pitchAndLighting', SCX, SCY - 12)}
-          onMouseLeave={() => setHovered(null)}
-          className="cursor-pointer"
-          style={{
-            filter: active
-              ? 'drop-shadow(0 0 10px rgba(251,191,36,0.95))'
-              : 'drop-shadow(0 3px 4px rgba(15,23,42,0.2))',
-          }}
-        >
-          <image
-            href={STADIUM_LV1_PITCH}
-            x={LV1_PITCH_LAYOUT.x}
-            y={LV1_PITCH_LAYOUT.y}
-            width={LV1_PITCH_LAYOUT.w}
-            height={LV1_PITCH_LAYOUT.h}
-            preserveAspectRatio="xMidYMid meet"
-          />
-        </g>
-      );
+    const anyLv1Stand = Object.values(stands).some((lvl) => lvl === 1);
+    if (anyLv1Stand) {
+      return renderLv1IntegratedPitch();
     }
 
     const baseGrass =
@@ -1648,6 +1768,9 @@ export function IsometricComplexMap({
         {/* CT nos lotes cercados de branco (superior esquerdo) */}
         {renderTrainingCenter()}
 
+        {/* No Nível 1, o gramado integrado entra sob as bordas das 8 arquibancadas para os gols Norte/Sul e bandeirinhas ficarem perfeitamente por cima */}
+        {Object.values(stands).some((lvl) => lvl === 1) && renderLv1IntegratedPitch()}
+
         {/* Estádio Oval Curvo em 8 Arcos (ordem de profundidade exata de trás para frente) */}
         {renderCurvedStand('north')}
         {renderCurvedStand('northwest')}
@@ -1655,12 +1778,27 @@ export function IsometricComplexMap({
         {renderCurvedStand('west')}
         {renderCurvedStand('east')}
 
-        {/* Gramado central evolutivo */}
-        {renderPitch()}
+        {/* Gramado central evolutivo (para níveis 2–10) */}
+        {!Object.values(stands).some((lvl) => lvl === 1) && renderPitch()}
 
         {renderCurvedStand('southwest')}
         {renderCurvedStand('southeast')}
         {renderCurvedStand('south')}
+
+        {/* Área clicável limpa sobre o miolo do gramado N1 */}
+        {Object.values(stands).some((lvl) => lvl === 1) && (
+          <rect
+            x="612"
+            y="398"
+            width="288"
+            height="102"
+            fill="transparent"
+            className="cursor-pointer"
+            onClick={() => onSelect({ kind: 'facility', key: 'pitchAndLighting' })}
+            onMouseEnter={() => setFacilityHover('pitchAndLighting', SCX, SCY - 8)}
+            onMouseLeave={() => setHovered(null)}
+          />
+        )}
 
         {/* DM (inferior esquerdo, dentro dos arbustos) e Marketing (lote direito) */}
         {renderMedicalDept()}
