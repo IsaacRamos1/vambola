@@ -85,6 +85,7 @@ interface GameStore extends PersistedCareerData {
   exportSaveJson: () => string;
   importSaveJson: (raw: string) => { ok: boolean; message: string };
   addTestFunds: (amount: number) => void;
+  setAllStadiumLevel: (level: number) => void;
   resetCareer: () => void;
 }
 
@@ -101,13 +102,13 @@ function createInitialClub(): Club {
     complex: {
       stadium: {
         north: 1,
-        northeast: 0,
-        east: 0,
-        southeast: 0,
+        northeast: 1,
+        east: 1,
+        southeast: 1,
         south: 1,
-        southwest: 0,
-        west: 0,
-        northwest: 0,
+        southwest: 1,
+        west: 1,
+        northwest: 1,
       },
       pitchAndLighting: 1,
       trainingCenter: 1,
@@ -721,6 +722,30 @@ export const useGameStore = create<GameStore>()(
             ...transactions,
           ].slice(0, 60),
         });
+      },
+
+      setAllStadiumLevel: (level) => {
+        const clampedStand = safeInt(level, 1, 0, MAX_BUILDING_LEVEL);
+        const clampedPitch = safeInt(level, 1, 1, MAX_BUILDING_LEVEL);
+        set((state) => ({
+          club: {
+            ...state.club,
+            complex: {
+              ...state.club.complex,
+              stadium: {
+                north: clampedStand,
+                northeast: clampedStand,
+                east: clampedStand,
+                southeast: clampedStand,
+                south: clampedStand,
+                southwest: clampedStand,
+                west: clampedStand,
+                northwest: clampedStand,
+              },
+              pitchAndLighting: clampedPitch,
+            },
+          },
+        }));
       },
 
       resetCareer: () => {

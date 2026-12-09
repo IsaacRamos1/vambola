@@ -66,6 +66,7 @@ export function ComplexPage() {
   const upgradeStand = useGameStore((s) => s.upgradeStand);
   const upgradeFacility = useGameStore((s) => s.upgradeFacility);
   const addTestFunds = useGameStore((s) => s.addTestFunds);
+  const setAllStadiumLevel = useGameStore((s) => s.setAllStadiumLevel);
 
   const [selected, setSelected] = useState<ComplexSelection>({
     kind: 'stand',
@@ -166,21 +167,38 @@ export function ComplexPage() {
         </div>
 
         {import.meta.env.DEV && (
-          <button
-            type="button"
-            onClick={() => {
-              matchAudio.playGoal();
-              addTestFunds(20_000_000);
-              setFeedback({
-                ok: true,
-                message: '+R$ 20.000.000 adicionados ao caixa (Modo Dev)!',
-              });
-            }}
-            className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-300 transition hover:bg-amber-500/25"
-          >
-            <FlaskConical className="h-3.5 w-3.5" />
-            +R$ 20M (Teste)
-          </button>
+          <div className="ml-auto flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                matchAudio.playClick();
+                setAllStadiumLevel(1);
+                setFeedback({
+                  ok: true,
+                  message: 'Estádio e gramado definidos para o Nível 1 (assets ilustrados)!',
+                });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/25"
+            >
+              Estádio N1
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                matchAudio.playGoal();
+                addTestFunds(20_000_000);
+                setFeedback({
+                  ok: true,
+                  message: '+R$ 20.000.000 adicionados ao caixa (Modo Dev)!',
+                });
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-300 transition hover:bg-amber-500/25"
+            >
+              <FlaskConical className="h-3.5 w-3.5" />
+              +R$ 20M (Teste)
+            </button>
+          </div>
         )}
       </div>
 

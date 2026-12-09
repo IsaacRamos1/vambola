@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import complexBg from '../assets/complex-bg.jpg';
+import { STADIUM_LV1_PITCH, STADIUM_LV1_STANDS } from '../assets/stadium/lv1';
 import type { Club } from '../types';
 import type { FacilityKey, StandSector } from '../engine/economy';
 import {
@@ -31,6 +32,24 @@ const RY_INNER = 90;
 
 // Contorno quente de arte cartoon combinando com o traço do background.jpeg
 const INK = '#3b2f23';
+
+// Coordenadas e proporções calibradas dos 8 sprites recortados de estadio_campo_nivel_1.png
+// encaixados na praça circular central (SCX=756, SCY=450)
+const LV1_STAND_LAYOUT: Record<
+  StandSector,
+  { x: number; y: number; w: number; h: number; pinX: number; pinY: number }
+> = {
+  north: { x: 644, y: 288, w: 224, h: 115, pinX: 756, pinY: 314 },
+  northeast: { x: 826, y: 266, w: 168, h: 163, pinX: 922, pinY: 332 },
+  east: { x: 890, y: 368, w: 124, h: 162, pinX: 974, pinY: 448 },
+  southeast: { x: 824, y: 462, w: 174, h: 135, pinX: 930, pinY: 546 },
+  south: { x: 638, y: 492, w: 236, h: 107, pinX: 756, pinY: 562 },
+  southwest: { x: 514, y: 462, w: 174, h: 136, pinX: 582, pinY: 546 },
+  west: { x: 498, y: 368, w: 124, h: 162, pinX: 538, pinY: 448 },
+  northwest: { x: 518, y: 296, w: 168, h: 133, pinX: 590, pinY: 332 },
+};
+
+const LV1_PITCH_LAYOUT = { x: 594, y: 366, w: 324, h: 171 };
 
 // 8 segmentos radiais de 43° (com 2° de respiro entre setores — zero sobreposição matemática!)
 const SECTOR_ANGLES: Record<StandSector, [number, number]> = {
@@ -180,6 +199,57 @@ export function IsometricComplexMap({
   const renderCurvedStand = (sector: StandSector) => {
     const level = stands[sector];
     const active = isSelectedStand(sector);
+
+    // Nível 1: usa os sprites ilustrados recortados de estadio_campo_nivel_1.png!
+    if (level === 1) {
+      const box = LV1_STAND_LAYOUT[sector];
+      return (
+        <g
+          key={sector}
+          onClick={() => onSelect({ kind: 'stand', sector })}
+          onMouseEnter={() => setStandHover(sector, box.pinX, box.pinY)}
+          onMouseLeave={() => setHovered(null)}
+          className="cursor-pointer transition-transform"
+          style={{
+            filter: active
+              ? 'drop-shadow(0 0 10px rgba(251,191,36,0.95))'
+              : 'drop-shadow(0 4px 5px rgba(15,23,42,0.28))',
+          }}
+        >
+          <image
+            href={STADIUM_LV1_STANDS[sector]}
+            x={box.x}
+            y={box.y}
+            width={box.w}
+            height={box.h}
+            preserveAspectRatio="xMidYMid meet"
+          />
+          <g transform={`translate(${box.pinX}, ${box.pinY})`}>
+            <rect
+              x="-16"
+              y="-9"
+              width="32"
+              height="18"
+              rx="9"
+              fill={active ? '#fbbf24' : 'rgba(15,23,42,0.82)'}
+              stroke={active ? '#ffffff' : '#4ade80'}
+              strokeWidth="1.8"
+            />
+            <text
+              x="0"
+              y="3"
+              textAnchor="middle"
+              fill={active ? '#0f172a' : '#ffffff'}
+              fontSize="9.5"
+              fontWeight="900"
+            >
+              N1
+            </text>
+          </g>
+        </g>
+      );
+    }
+
     const [a0, a1] = SECTOR_ANGLES[sector];
     const midA = (a0 + a1) / 2;
 
@@ -766,6 +836,32 @@ export function IsometricComplexMap({
   const renderPitch = () => {
     const pitchLevel = club.complex.pitchAndLighting;
     const active = isSelectedFacility('pitchAndLighting');
+
+    // Nível 1: usa o sprite ilustrado recortado do gramado de estadio_campo_nivel_1.png!
+    if (pitchLevel === 1) {
+      return (
+        <g
+          onClick={() => onSelect({ kind: 'facility', key: 'pitchAndLighting' })}
+          onMouseEnter={() => setFacilityHover('pitchAndLighting', SCX, SCY - 12)}
+          onMouseLeave={() => setHovered(null)}
+          className="cursor-pointer"
+          style={{
+            filter: active
+              ? 'drop-shadow(0 0 10px rgba(251,191,36,0.95))'
+              : 'drop-shadow(0 3px 4px rgba(15,23,42,0.2))',
+          }}
+        >
+          <image
+            href={STADIUM_LV1_PITCH}
+            x={LV1_PITCH_LAYOUT.x}
+            y={LV1_PITCH_LAYOUT.y}
+            width={LV1_PITCH_LAYOUT.w}
+            height={LV1_PITCH_LAYOUT.h}
+            preserveAspectRatio="xMidYMid meet"
+          />
+        </g>
+      );
+    }
 
     const baseGrass =
       pitchLevel <= 2
